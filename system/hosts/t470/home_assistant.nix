@@ -39,6 +39,9 @@ in
         image = "ghcr.io/home-assistant/home-assistant:stable"; # Warning: if the tag does not change, the image will not be updated
         extraOptions = [
           "--network=host"
+          # Required for Bluetooth management and automatic adapter recovery.
+          "--cap-add=NET_ADMIN"
+          "--cap-add=NET_RAW"
         ];
       };
     };
