@@ -7,6 +7,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import "theme"
 import "state"
+import "bar"
 
 // macOS 27 Dock (bottom, no magnification, Tile Size 69 pt), measured on the
 // Mac's 3840x2160@1x Ref4K display (MacOS Theme/26-dock). Shows the apps of
@@ -21,6 +22,45 @@ PanelWindow {
 
     required property var modelData
     screen: modelData
+
+    MonitorModes { id: monitorModes }
+    readonly property bool autoHide: monitorModes.hugeMargins[modelData ? modelData.name : ""] === false
+    property bool revealed: false
+    readonly property bool shown: !autoHide || revealed || dockMenu.open || !!dragKey
+    onAutoHideChanged: revealed = false
+    visible: shown
+
+    // Keep a separate, two-pixel edge target mapped while the dock is hidden.
+    PanelWindow {
+        screen: dock.modelData
+        visible: dock.autoHide
+        color: "transparent"
+        anchors.bottom: true
+        implicitWidth: dock.bodyWidth
+        implicitHeight: 2
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "quickshell-dock-trigger"
+        MouseArea {
+            id: edgeHover
+            anchors.fill: parent
+            hoverEnabled: true
+            acceptedButtons: Qt.NoButton
+            onEntered: revealTimer.start()
+            onExited: revealTimer.stop()
+        }
+    }
+    Timer {
+        id: revealTimer
+        interval: 150
+        onTriggered: dock.revealed = true
+    }
+    Timer {
+        interval: 300
+        running: dock.autoHide && dock.revealed && !bodyHover.hovered && !edgeHover.containsMouse
+            && !dockMenu.open && !dock.dragKey
+        onTriggered: dock.revealed = false
+    }
 
     // Measured geometry, logical px.
     readonly property int tile: 73          // icon pitch
@@ -79,9 +119,9 @@ PanelWindow {
     implicitWidth: bodyWidth + 2 * pad
     implicitHeight: bodyHeight + 2 * pad
     margins.bottom: bottomGap - pad
-    // Hyprland reserves exclusiveZone + margin: keep windows above the body,
-    // as macOS keeps zoomed windows above the Dock.
-    exclusiveZone: bodyHeight + bottomGap - margins.bottom
+    // Reserve dock clearance through workspace gaps, never monitor-wide layer
+    // exclusion: mapping this surface must not resize inactive workspaces.
+    exclusionMode: ExclusionMode.Ignore
     mask: Region { item: body }
 
     DockModel { id: model }
@@ -118,6 +158,8 @@ PanelWindow {
         y: dock.pad
         width: dock.bodyWidth
         height: dock.bodyHeight
+
+        HoverHandler { id: bodyHover }
 
         // Fallback body when the compositor glass is unavailable.
         Rectangle {

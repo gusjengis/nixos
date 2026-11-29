@@ -1,12 +1,20 @@
 import QtQuick
 import Quickshell
 import "config" as Desktop
+import "config/state" as State
 
 // Run with isolated CONTEXT_ROOT and fixture UUIDs; no desktop mutations.
 ShellRoot {
     id: root
     property int stage: 0
     property var widgetComponent: Qt.createComponent("config/InProgressWidget.qml")
+    property var widgetInstance: null
+    Component.onCompleted: {
+        State.DesktopSessions.contextCatalog = {
+            active_context: Quickshell.env("TEST_CONTEXT_FIRST"), contexts: [], nodes: []
+        };
+        widgetInstance = widgetComponent.createObject(root);
+    }
     Desktop.InProgressModel {
         id: notebook
         contextId: Quickshell.env("TEST_CONTEXT_FIRST")
@@ -23,6 +31,7 @@ ShellRoot {
         onTriggered: {
             try {
                 check(widgetComponent.status !== Component.Error, widgetComponent.errorString());
+                check(widgetInstance !== null, "Work widget must instantiate with real card delegates");
                 if (!notebook.loaded || notebook.busy) return;
                 check(!notebook.error, notebook.error);
                 if (root.stage === 0) {

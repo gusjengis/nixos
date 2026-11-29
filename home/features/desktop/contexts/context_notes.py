@@ -41,7 +41,7 @@ def resolve(identifier):
         directory = ctl.root() / ".context/notes"
         if not directory.is_dir():
             raise ctl.ContextError("Global notebook is unavailable; run contextctl setup-notebooks")
-        return Vault(directory, notebook_hierarchy.GLOBAL_ID, "All contexts")
+        return Vault(directory, notebook_hierarchy.GLOBAL_ID, "Home")
     # Notebook identity needs local metadata, never access to job/repository roots.
     context = ctl.selected_context(identifier)
     if context is None:

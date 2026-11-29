@@ -205,7 +205,7 @@ class ScopeTests(IsolatedChatTest):
                 patch.object(persistence, "sockets", return_value=[]), \
                 patch.object(library, "sync_dirty") as sync:
             persistence.checkpoint(reason="periodic")
-        self.assertEqual(sync.call_args.args[0], [])
+        self.assertEqual([item["id"] for item in sync.call_args.args[0]], [ctl.HOME_ID])
 
     def test_launch_never_probes_work_roots_or_waits_for_library(self):
         context = ctl.find_context(self.child["id"])

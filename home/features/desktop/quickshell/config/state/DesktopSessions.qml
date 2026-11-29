@@ -11,9 +11,12 @@ QtObject {
     property var snapshot: ({})
     readonly property var sessions: snapshot.sessions || []
     property var contextCatalog: ({ contexts: [] })
+    readonly property string homeId: contextCatalog.home_id || ""
+    readonly property var homeContext: (contextCatalog.nodes || []).find(node => node.id === homeId) || null
+    readonly property bool atHome: !!homeId && contextCatalog.active_context === homeId
     readonly property var openSessions: sessions.map(session => {
         const node = (contextCatalog.nodes || []).find(node => node.runtime_id === session.id);
-        return Object.assign({}, session, { name: node ? node.breadcrumb : session.name, runtime_id: session.id, persistent: false,
+        return Object.assign({}, session, { name: node && node.role === "home" ? "⌂ Home" : node ? node.breadcrumb : session.name, runtime_id: session.id, persistent: false,
             closing: session.closing || (closeRequest.running && session.id === root.closingRuntime) });
     })
     readonly property var savedContexts: (contextCatalog.contexts || []).map(context => Object.assign({}, context, { persistent: true }))

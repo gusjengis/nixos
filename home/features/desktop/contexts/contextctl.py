@@ -19,6 +19,24 @@ import uuid
 import repositories
 
 missing_directories = set()
+HOME_ID = "cd320198-c774-58ac-a98e-3943ff8d7580"
+
+
+def home_context():
+    """The global notebook is also a workspace; identity never comes from its name."""
+    data = read_json(contained(root(), root() / ".context/context.json"), {})
+    if not isinstance(data, dict):
+        raise ContextError("Invalid Home context settings")
+    configured = data.get("working_directory", ".")
+    cwd = working_path(root(), configured)
+    return {"id": HOME_ID, "name": "Home", "label": "Home", "role": "home",
+            "path": str(root()), "cwd": str(cwd), "working_directory": configured,
+            "working_directory_path": str(cwd), "working_directory_available": None,
+            "work_widget_visible": data.get("work_widget_visible", True) is not False}
+
+
+def with_home(contexts):
+    return [home_context(), *(item for item in contexts if item["id"] != HOME_ID)]
 
 
 class ContextError(Exception):
@@ -170,6 +188,9 @@ def working_path(directory, value):
 def read_context(directory, check_working_directory=False):
     """Validate one local owner without inspecting any other context or work root."""
     directory = contained(root(), Path(directory).absolute())
+    if directory == root():
+        item = home_context()
+        return check_directory(item) if check_working_directory else item
     relative = directory.relative_to(root()).as_posix()
     relative_name(relative)
     metadata = contained(directory, directory / ".context/context.json")
@@ -190,7 +211,8 @@ def read_context(directory, check_working_directory=False):
             "path": str(directory), "cwd": str(cwd.absolute()),
             "working_directory": data["working_directory"],
             "working_directory_path": str(cwd.absolute()),
-            "working_directory_available": None}
+            "working_directory_available": None,
+            "work_widget_visible": data.get("work_widget_visible", True) is not False}
     return check_directory(item) if check_working_directory else item
 
 
@@ -238,6 +260,7 @@ def index_stamp():
 
 
 def remember_contexts(contexts, replace=False, expected_stamp=None):
+    contexts = [item for item in contexts if item["id"] != HOME_ID]
     state_root().mkdir(parents=True, exist_ok=True)
     with index_path().with_suffix(".lock").open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
@@ -263,7 +286,7 @@ def _remember_contexts(contexts, replace):
 def known_contexts():
     """Cached discovery metadata for hierarchy calculations, not launch authority."""
     value = read_json(index_path(), {})
-    return list(value["contexts"].values()) if "contexts" in value else scan(check_working_directories=False)
+    return with_home(list(value["contexts"].values()) if "contexts" in value else scan(check_working_directories=False))
 
 
 def scan(check_working_directories=True):
@@ -297,6 +320,8 @@ def scan(check_working_directories=True):
                 raise ContextError(f"Context metadata/name conflict: {metadata}")
             if identifier in seen:
                 raise ContextError(f"Duplicate context ID: {identifier}")
+            if identifier == HOME_ID:
+                raise ContextError("Context UUID conflicts with the global root identity")
             seen.add(identifier)
             vault = contained(directory, directory / ".context/notes")
             if not vault.is_dir() or not (vault / ".obsidian").is_dir():
@@ -317,7 +342,8 @@ def scan(check_working_directories=True):
                              "path": str(directory.absolute()), "cwd": str(cwd.absolute()),
                              "working_directory": data["working_directory"],
                              "working_directory_path": str(configured_cwd.absolute()),
-                             "working_directory_available": available})
+                             "working_directory_available": available,
+                             "work_widget_visible": data.get("work_widget_visible", True) is not False})
         children[:] = sorted(child for child in children if not child.startswith(".")
                              and directory / child not in checkouts and not (directory / child).is_symlink())
     contexts = sorted(contexts, key=lambda item: item["name"])
@@ -331,6 +357,13 @@ def local_state():
             or any(not isinstance(key, str) or not isinstance(item, str) for key, item in value["mappings"].items())
             or len(set(value["mappings"].values())) != len(value["mappings"])):
         raise ContextError("Invalid local runtime mappings")
+    home = next((item for item in snapshot()["sessions"] if item.get("role") == "home"), None)
+    if home:
+        if any(key != HOME_ID and runtime == home["id"] for key, runtime in value["mappings"].items()):
+            raise ContextError("Home runtime is mapped to another context")
+        value["mappings"][HOME_ID] = home["id"]
+    else:
+        value["mappings"].pop(HOME_ID, None)
     return value
 
 
@@ -348,12 +381,14 @@ def snapshot():
                 or not isinstance(item.get("name"), str) or item["id"] in ids):
             raise ContextError("Invalid runtime session")
         ids.add(item["id"])
+    if sum(item.get("role") == "home" for item in value["sessions"]) > 1:
+        raise ContextError("Runtime snapshot contains multiple Home roots")
     return value
 
 
 def catalog(contexts=None):
-    contexts, local, live = ([dict(item) for item in contexts] if contexts is not None
-                             else scan(check_working_directories=False)), local_state(), snapshot()
+    contexts, local, live = with_home([dict(item) for item in contexts] if contexts is not None
+                                    else scan(check_working_directories=False)), local_state(), snapshot()
     sessions = {item["id"]: item for item in live["sessions"]}
     active = None
     for item in contexts:
@@ -365,7 +400,7 @@ def catalog(contexts=None):
         if session and runtime_id == live.get("active"):
             active = item["id"]
     import organization
-    return {"contexts": contexts, "active_context": active,
+    return {"contexts": contexts, "active_context": active, "home_id": HOME_ID,
             "nodes": organization.resolve(contexts), "can_undo": organization.can_undo()}
 
 
@@ -397,8 +432,21 @@ def set_working_directory(identifier, value):
     directory = Path(item["path"])
     working_path(directory, value)
     metadata = contained(directory, directory / ".context/context.json")
-    data = read_json(metadata)
+    data = read_json(metadata, {}) if identifier == HOME_ID else read_json(metadata)
     data["working_directory"] = value
+    atomic_json(metadata, data)
+    remember_contexts([read_context(directory)])
+
+
+def toggle_work_widget(identifier):
+    """Caller holds mutation_lock; preserve unrelated context metadata."""
+    item = selected_context(identifier)
+    if item is None:
+        raise ContextError(f"Unknown context: {identifier}")
+    directory = Path(item["path"])
+    metadata = contained(directory, directory / ".context/context.json")
+    data = read_json(metadata, {}) if identifier == HOME_ID else read_json(metadata)
+    data["work_widget_visible"] = data.get("work_widget_visible", True) is False
     atomic_json(metadata, data)
     remember_contexts([read_context(directory)])
 
@@ -538,6 +586,8 @@ def restore_context(identifier, runtime_id):
             if item is None or item["id"] != identifier:
                 raise ContextError("Context/runtime mapping changed before restoration")
         persistence.restore(check_directory(item), runtime_id)
+        import context_chromium
+        context_chromium.restore(item, runtime_id)
 
 
 def prepare_open(identifier, item=None):
@@ -551,12 +601,15 @@ def prepare_open(identifier, item=None):
     if session:
         evaluate(f"require('sessions').switch({lua_string(runtime_id)})")
         return item, runtime_id, False
-    if any(entry["name"] == item["name"] for entry in live["sessions"]):
+    is_home = identifier == HOME_ID
+    if not is_home and any(entry["name"] == item["name"] and entry.get("role") != "home" for entry in live["sessions"]):
         raise ContextError(f"Unmapped runtime session already named {item['name']!r}; refusing to claim it")
-    evaluate(f"require('sessions').create({lua_string(item['name'])})")
+    evaluate("require('sessions').home()" if is_home else f"require('sessions').create({lua_string(item['name'])})")
     deadline = time.monotonic() + 2
     while True:
-        matches = [entry for entry in snapshot()["sessions"] if entry["name"] == item["name"]]
+        matches = [entry for entry in snapshot()["sessions"]
+                   if (entry.get("role") == "home" if is_home else
+                       entry["name"] == item["name"] and entry.get("role") != "home")]
         if len(matches) == 1:
             runtime_id = matches[0]["id"]
             break
@@ -573,6 +626,8 @@ def prepare_open(identifier, item=None):
 
 
 def rename_context(identifier, new_name):
+    if identifier == HOME_ID:
+        raise ContextError("Home is the global root, not a movable context directory")
     relative_name(new_name, leaf=True)
     item = selected_context(identifier)
     if item is None:
@@ -602,6 +657,8 @@ def rename_context(identifier, new_name):
 
 
 def selected_context(identifier):
+    if identifier == HOME_ID:
+        return home_context()
     # The published catalog is a local UUID -> directory index, not launch-time
     # authority for settings. Read only the selected context's current metadata.
     index = read_json(index_path(), {})
@@ -882,6 +939,8 @@ def main(argv=None):
     command = commands.add_parser("set-working-directory")
     command.add_argument("id")
     command.add_argument("path")
+    command = commands.add_parser("toggle-work-widget")
+    command.add_argument("id")
     command = commands.add_parser("close")
     command.add_argument("--runtime", required=True)
     for name in ("notes", "terminal", "files"):
@@ -993,6 +1052,8 @@ def main(argv=None):
                     rename_context(args.id, args.name)
                 elif args.command == "set-working-directory":
                     set_working_directory(args.id, args.path)
+                elif args.command == "toggle-work-widget":
+                    toggle_work_widget(args.id)
                 publish()
         if args.command in ("create", "rename"):
             reconcile_notebooks()

@@ -207,8 +207,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/wow-forever.desktop",
     "source": "/home/gusjengis/Games/icons/wow-forever.png",
     "fingerprint": "a9a790e1d080bba449beb2af245cb448d6e228d284e3f1d8a4fcbe349e5ced14",
-    "artwork": "app-sources/95a8fb0d2d7e1d8bed68f841cfe00f966e5572ebbdaa787b00d3f7f764ec9227.png",
-    "override": "/home/gusjengis/.local/share/applications/wow-forever.desktop"
+    "artwork": "app-sources/95a8fb0d2d7e1d8bed68f841cfe00f966e5572ebbdaa787b00d3f7f764ec9227.png"
   },
   {
     "name": "The Legend of Zelda: Breath of the Wild",
@@ -234,8 +233,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/battle-net.desktop",
     "source": "/home/gusjengis/Games/icons/battle-net.png",
     "fingerprint": "f00ec2d7014f5ef4d4d8d4414be71211244a272115f3e4540521171987913826",
-    "artwork": "app-sources/739815e744953ee43c066252250811178ce159382ed06ed288149ae91164cb71.png",
-    "override": "/home/gusjengis/.local/share/applications/battle-net.desktop"
+    "artwork": "app-sources/739815e744953ee43c066252250811178ce159382ed06ed288149ae91164cb71.png"
   },
   {
     "name": "The Legend of Zelda: Tears of the Kingdom",
@@ -390,6 +388,14 @@
     "source": "/home/gusjengis/.local/share/icons/hicolor/256x256/apps/steam_icon_2357570.png",
     "fingerprint": "27c1da0bfec9b137fb15c8a918a88d6eff4fb277a256e6919e7e54e7859dfa76",
     "artwork": "app-sources/6cce7232c108ec69e9d4a59adc1283f6b9e25328094a5328cd1fc91d52bdd281.png"
+  },
+  {
+    "name": "Risk of Rain 2",
+    "icon": "steam_icon_632360",
+    "desktop": "/home/gusjengis/.local/share/applications/Risk of Rain 2.desktop",
+    "source": "/home/gusjengis/.local/share/icons/hicolor/128x128/apps/steam_icon_632360.png",
+    "fingerprint": "8ec29207d158ef18dbde77690630fedcf8d9409948af0c28023a33c1876c8327",
+    "artwork": "app-sources/6a84b17f3dd681819bd24b9b62e495b2d182e6b4a229fb7701a8fee38b1a7acd.png"
   },
   {
     "name": "Syncthing Web UI",

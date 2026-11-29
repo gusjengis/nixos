@@ -8,6 +8,10 @@ Scope {
     property var hugeMargins: ({})
     property bool initialized: false
 
+    function hidesWorkWidget(name, windowCount) {
+        return hugeMargins[name] === false && windowCount > 0;
+    }
+
     function load() {
         try {
             const data = JSON.parse(stateFile.text());

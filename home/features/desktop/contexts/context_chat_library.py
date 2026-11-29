@@ -344,11 +344,15 @@ def refresh_scopes(contexts):
 
 
 def sync_all(contexts=None, database=None, hydrate=False, only=None, errors=None, scope_only=None):
-    contexts = contexts if contexts is not None else ctl.scan(check_working_directories=False)
+    contexts = contexts if contexts is not None else ctl.with_home(ctl.scan(check_working_directories=False))
     if scope_only is None and only is not None:
         # Update selected owners and ancestors that can display their histories.
         views = visibility(contexts)
-        scope_only = {owner for owner, visible in views.items() if any(item["id"] in only for item in visible)}
+        # Global overview is refreshed by background maintenance/on demand.
+        # Saving one owner must not read every unrelated ledger through Home.
+        scope_only = {owner for owner, visible in views.items()
+                      if (owner != ctl.HOME_ID or ctl.HOME_ID in only)
+                      and any(item["id"] in only for item in visible)}
     databases = [Path(database).resolve()] if database else known_databases()
     for path in databases:
         if not path.is_file() and hydrate and any(

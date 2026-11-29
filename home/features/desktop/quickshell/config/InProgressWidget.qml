@@ -2,12 +2,16 @@ import QtQuick
 import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import Quickshell.Wayland
 import "state"
 import "theme"
+import "bar"
 
 Scope {
     id: root
+
+    MonitorModes { id: monitorModes }
 
     readonly property string contextId: DesktopSessions.contextCatalog.active_context || ""
     readonly property var contextNode: (DesktopSessions.contextCatalog.nodes || []).find(node => node.id === contextId) || ({})
@@ -25,15 +29,14 @@ Scope {
         }
     }
 
-    PersistentProperties {
-        id: preferences
-        reloadableId: "context-work-widget"
-        property bool shown: true
+    InProgressVisibility {
+        id: workVisibility
+        contextId: root.contextId
     }
 
     IpcHandler {
         target: "contextWork"
-        function toggle(): void { preferences.shown = !preferences.shown; }
+        function toggle(): void { workVisibility.toggle(); }
     }
 
     InProgressModel {
@@ -52,7 +55,11 @@ Scope {
                 62 + Math.max(1, notebook.cards.length) * 64 + 28 * root.sectionCount
                     + (root.sectionCount > 1 ? 12 : 0))
             screen: modelData
-            visible: preferences.shown && root.contextId !== ""
+            readonly property var monitor: Hyprland.monitorFor(modelData)
+            readonly property var workspace: monitor ? monitor.activeWorkspace : null
+            readonly property bool covered: monitorModes.hidesWorkWidget(modelData ? modelData.name : "",
+                workspace ? workspace.toplevels.values.length : 0)
+            visible: workVisibility.shown && root.contextId !== "" && !covered
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
             focusable: false
@@ -122,7 +129,9 @@ Scope {
                         required property string path
                         required property string status
                         required property int index
-                        readonly property string contextLabel: model.owner_context_id && model.owner_context_id !== root.contextId ? (model.context || "") : ""
+                        required property string owner_context_id
+                        required property string context
+                        readonly property string contextLabel: owner_context_id && owner_context_id !== root.contextId ? context : ""
                         width: list.width
                         height: 64
                         radius: 10

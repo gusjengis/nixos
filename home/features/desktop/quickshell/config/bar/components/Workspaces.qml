@@ -207,7 +207,7 @@ RowLayout {
             anchors.leftMargin: 9
             anchors.rightMargin: 13
             verticalAlignment: Text.AlignVCenter
-            text: DesktopSessions.activeName
+            text: (DesktopSessions.atHome ? "⌂  " : "") + DesktopSessions.activeName
             textFormat: Text.PlainText
             color: DesktopSessions.error ? Theme.danger : Theme.barText
             font { family: Theme.fontFamily; pixelSize: 13; weight: Font.Bold }

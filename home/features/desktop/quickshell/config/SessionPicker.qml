@@ -11,25 +11,33 @@ import "widgets"
 PanelWindow {
     id: picker
 
-    property string renameId: ""
     property var closeTarget: null
     property bool awaiting: false
     property bool dispensary: false
     readonly property var results: (dispensary ? DesktopSessions.savedContexts : DesktopSessions.openSessions).filter(session => session.name.toLowerCase().includes(search.text.trim().toLowerCase()))
     readonly property var selected: list.currentIndex >= 0 ? results[list.currentIndex] : null
     readonly property int shadowPadding: Theme.glassShadowPadding
-    readonly property int bodyWidth: Math.min(900, screen.width - 32)
-    readonly property int galleryColumns: bodyWidth - 32 >= 620 ? 2 : 1
-    readonly property real galleryCellHeight: Math.max(235,
-        ((bodyWidth - 32) / galleryColumns - 26) * screen.height / screen.width + 120)
-    readonly property int bodyHeight: Math.min(780, screen.height * 0.78,
-        180 + Math.min(2, Math.ceil(Math.max(1, results.length) / galleryColumns)) * galleryCellHeight)
+    property size screenSize: screen ? Qt.size(screen.width, screen.height) : Qt.size(900, 720)
+    readonly property int inset: 16
+    readonly property int bodyWidth: Math.min(screenSize.width >= 1440 ? 1320 : 900, screenSize.width - 2 * inset)
+    readonly property int galleryColumns: bodyWidth >= 1320 ? 3 : bodyWidth - 2 * inset >= 620 ? 2 : 1
+    readonly property int minimumCellHeight: 215
+    readonly property int preferredCellHeight: Math.max(235, Math.round(
+        ((bodyWidth - 2 * inset) / galleryColumns - 26) * screenSize.height / screenSize.width + 120))
+    readonly property int galleryRows: Math.ceil(results.length / galleryColumns)
+    readonly property int chromeHeight: Math.ceil(header.implicitHeight) + 2 * inset
+    readonly property int galleryBudget: Math.max(1, screenSize.height - margins.top - shadowPadding - 24
+        - chromeHeight - header.spacing)
+    // Fit as many complete rows as possible without shrinking previews below a readable size.
+    readonly property int visibleRows: Math.min(galleryRows, Math.max(1, Math.floor(galleryBudget / minimumCellHeight)))
+    readonly property int galleryCellHeight: Math.min(preferredCellHeight, Math.floor(galleryBudget / Math.max(1, visibleRows)))
+    readonly property int bodyHeight: chromeHeight + (visibleRows ? header.spacing + visibleRows * galleryCellHeight : 0)
 
     visible: false
     focusable: true
     exclusionMode: ExclusionMode.Ignore
     anchors.top: true
-    margins.top: Math.max(0, Math.round(screen.height * 0.1) - shadowPadding)
+    margins.top: Math.max(0, Math.round(screenSize.height * 0.1) - shadowPadding)
     implicitWidth: bodyWidth + 2 * shadowPadding
     implicitHeight: bodyHeight + 2 * shadowPadding
     color: "transparent"
@@ -52,7 +60,7 @@ PanelWindow {
         namespace: "quickshell-session-picker"
         enabled: picker.visible
         radius: Theme.panelRadius
-        clip: ({ x: galleryLayout.x + list.x, y: galleryLayout.y + list.y, width: list.width, height: list.height })
+        clip: ({ x: list.x, y: list.y, width: list.width, height: list.height })
         rectangles: {
             // Explicit dependencies: mapToItem alone does not observe scrolling
             // or delegate relayout through C++'s coordinate mapper.
@@ -60,8 +68,8 @@ PanelWindow {
             const children = list.contentItem.children;
             return children.filter(card => card.tintHovered !== undefined && list.visible
                 && card.y + card.height > scroll && card.y < scroll + list.height).map(card => ({
-                    x: galleryLayout.x + list.x + card.x,
-                    y: galleryLayout.y + list.y + card.y - scroll,
+                    x: list.x + card.x,
+                    y: list.y + card.y - scroll,
                     width: card.width, height: card.height, radius: card.radius, hovered: card.tintHovered
                 }));
         }
@@ -82,7 +90,6 @@ PanelWindow {
             const focusedScreen = Quickshell.screens.find(candidate => monitor && candidate.name === monitor.name);
             if (focusedScreen)
                 screen = focusedScreen;
-            renameId = "";
             search.text = "";
             list.currentIndex = Math.max(0, results.findIndex(session => session.runtime_id === DesktopSessions.active));
             visible = true;
@@ -101,21 +108,10 @@ PanelWindow {
             open(mode);
     }
 
-    function beginRename() {
-        if (closeTarget || !selected || DesktopSessions.busy)
-            return;
-        renameId = selected.id;
-        search.text = selected.persistent ? selected.name.split("/").pop() : selected.name;
-        search.selectAll();
-        search.forceActiveFocus();
-    }
-
     function submit(create) {
         if (closeTarget || DesktopSessions.busy)
             return;
-        if (renameId)
-            awaiting = DesktopSessions.rename(renameId, search.text);
-        else if (create || !selected) {
+        if (create || !selected) {
             if (dispensary && search.text.trim())
                 awaiting = DesktopSessions.create(search.text);
         }
@@ -124,7 +120,7 @@ PanelWindow {
     }
 
     function beginClose() {
-        if (dispensary || renameId || closeTarget || !selected || !selected.runtime_id || DesktopSessions.busy)
+        if (dispensary || closeTarget || !selected || !selected.runtime_id || DesktopSessions.busy)
             return;
         closeTarget = { id: selected.runtime_id, name: selected.name, windowCount: selected.window_count };
         search.forceActiveFocus();
@@ -172,16 +168,11 @@ PanelWindow {
             if (!picker.awaiting)
                 return;
             picker.awaiting = false;
-            if (action === "rename") {
-                picker.renameId = "";
+            if (action === "close") {
+                picker.closeTarget = null;
                 search.text = "";
-            } else {
-                if (action === "close") {
-                    picker.closeTarget = null;
-                    search.text = "";
-                }
-                picker.visible = false;
             }
+            picker.visible = false;
         }
         function onFailed() {
             picker.awaiting = false;
@@ -203,28 +194,19 @@ PanelWindow {
         border.width: Theme.glassActive ? 0 : 1
 
         ColumnLayout {
-            id: galleryLayout
-            anchors.fill: parent
-            anchors.margins: 16
+            id: header
+            anchors { top: parent.top; left: parent.left; right: parent.right; margins: picker.inset }
             spacing: 12
 
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: 8
                 Layout.rightMargin: 8
-                ColumnLayout {
+                Text {
                     Layout.fillWidth: true
-                    spacing: 3
-                    Text {
-                        text: picker.closeTarget ? "Close running session?" : picker.renameId ? "Rename session" : picker.dispensary ? "Session dispensary" : "Sessions"
-                        color: Theme.menuText
-                        font { family: Theme.fontFamily; pixelSize: 22; weight: Font.DemiBold }
-                    }
-                    Text {
-                        text: picker.dispensary ? "Your saved contexts" : "Your open contexts, at a glance"
-                        color: Theme.menuSecondaryText
-                        font { family: Theme.fontFamily; pixelSize: 12 }
-                    }
+                    text: picker.closeTarget ? "Close running session?" : picker.dispensary ? "Session dispensary" : "Sessions"
+                    color: Theme.menuText
+                    font { family: Theme.fontFamily; pixelSize: 22; weight: Font.DemiBold }
                 }
                 Rectangle {
                     implicitWidth: sessionCount.implicitWidth + 18
@@ -243,6 +225,7 @@ PanelWindow {
 
             ThemedTextField {
                 id: search
+                objectName: "session-picker-search"
                 Layout.fillWidth: true
                 implicitHeight: 40
                 color: Theme.menuText
@@ -256,15 +239,15 @@ PanelWindow {
                     color: "#18000000"
                     border.width: 1
                     border.color: search.activeFocus ? "#5599c9ff" : "#18ffffff"
-                    Text {
+                    SFSymbol {
                         x: 12
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "⌕"
+                        symbol: "magnifyingglass"
+                        size: 16
                         color: Theme.menuSecondaryText
-                        font { family: Theme.fontFamily; pixelSize: 24 }
                     }
                 }
-                placeholderText: picker.renameId ? "Session name" : picker.dispensary ? "Search or create, e.g. Computing/Desktop" : "Search open sessions"
+                placeholderText: picker.dispensary ? "Search or create, e.g. Computing/Desktop" : "Search open sessions"
                 readOnly: DesktopSessions.busy || picker.closeTarget !== null
                 onTextChanged: list.currentIndex = 0
                 Keys.onPressed: event => {
@@ -284,20 +267,18 @@ PanelWindow {
                             picker.beginClose();
                     } else if (event.key === Qt.Key_Escape) {
                         picker.visible = false;
-                    } else if (event.key === Qt.Key_F2 || (ctrl && event.key === Qt.Key_R)) {
-                        picker.beginRename();
                     } else if (ctrl && event.key === Qt.Key_N) {
-                        if (picker.dispensary && !picker.renameId)
+                        if (picker.dispensary)
                             picker.submit(true);
                     } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                         picker.submit(false);
-                    } else if (!picker.renameId && event.key === Qt.Key_Down) {
+                    } else if (event.key === Qt.Key_Down) {
                         list.currentIndex = Math.min(picker.results.length - 1, list.currentIndex + list.columns);
-                    } else if (!picker.renameId && event.key === Qt.Key_Up) {
+                    } else if (event.key === Qt.Key_Up) {
                         list.currentIndex = Math.max(0, list.currentIndex - list.columns);
-                    } else if (!picker.renameId && event.key === Qt.Key_Right && search.text === "") {
+                    } else if (event.key === Qt.Key_Right && search.text === "") {
                         list.currentIndex = Math.min(picker.results.length - 1, list.currentIndex + 1);
-                    } else if (!picker.renameId && event.key === Qt.Key_Left && search.text === "") {
+                    } else if (event.key === Qt.Key_Left && search.text === "") {
                         list.currentIndex = Math.max(0, list.currentIndex - 1);
                     } else {
                         return;
@@ -330,47 +311,64 @@ PanelWindow {
 
             Text {
                 Layout.fillWidth: true
-                visible: !picker.closeTarget || DesktopSessions.busy
-                text: DesktopSessions.busy ? "Applying session change..." : !DesktopSessions.available ? "No live Hyprland session." : picker.renameId ? (picker.dispensary ? "Enter: save name (close running context first)   Esc: cancel" : "Enter: save runtime name   Esc: cancel") : !picker.dispensary && picker.selected && picker.selected.closing ? "Applications may still need confirmation. Enter: return; Ctrl+D: retry close." : picker.dispensary ? (picker.results.length === 0 && search.text.trim() ? "Enter: create saved session \"" + search.text.trim() + "\"" : "Enter: open or restore   Ctrl+N: create (Parent/Child for nesting)   F2: rename") : picker.results.length === 0 ? "No matching open sessions. Super+Shift+Z opens the dispensary." : "Enter: switch   F2: rename runtime session   Ctrl+D: close   Super+Shift+Z: dispensary"
+                visible: text !== "" && (!picker.closeTarget || DesktopSessions.busy)
+                text: {
+                    if (DesktopSessions.busy) return "Applying session change...";
+                    if (!DesktopSessions.available) return "No live Hyprland session.";
+                    if (!picker.dispensary && picker.selected && picker.selected.closing)
+                        return "Applications may still need confirmation.";
+                    if (picker.results.length > 0) return "";
+                    return picker.dispensary ? "No matching saved contexts." : "No matching open sessions.";
+                }
                 textFormat: Text.PlainText
                 color: "#99ffffff"
                 wrapMode: Text.Wrap
                 font { family: Theme.fontFamily; pixelSize: 13 }
             }
+        }
 
-            GridView {
-                id: list
-                objectName: "session-gallery"
-                readonly property int columns: picker.galleryColumns
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                visible: !picker.renameId
-                clip: true
-                cellWidth: width / columns
-                cellHeight: picker.galleryCellHeight
-                boundsBehavior: Flickable.StopAtBounds
-                model: picker.results
-                currentIndex: 0
-                onCurrentIndexChanged: positionViewAtIndex(currentIndex, GridView.Contain)
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 4 }
+        GridView {
+            id: list
+            objectName: "session-gallery"
+            readonly property int columns: picker.galleryColumns
+            anchors { top: header.bottom; topMargin: header.spacing; left: header.left; right: header.right }
+            height: picker.visibleRows * cellHeight
+            visible: picker.galleryRows > 0
+            clip: true
+            cellWidth: width / columns
+            cellHeight: picker.galleryCellHeight
+            boundsBehavior: Flickable.StopAtBounds
+            model: picker.results
+            currentIndex: 0
 
-                delegate: SessionCard {
-                    tint: sessionTint
-                    required property var modelData
-                    required property int index
-                    width: list.cellWidth - 8
-                    height: list.cellHeight - 8
-                    session: picker.results[index]
-                    overviewModel: sessionOverview
-                    selected: list.currentIndex === index
-                    activeSession: modelData.runtime_id === DesktopSessions.active
-                    previousSession: modelData.runtime_id === DesktopSessions.snapshot.previous
-                    interactive: !picker.closeTarget && !DesktopSessions.busy
-                    previewsEnabled: picker.visible && y + height > list.contentY && y < list.contentY + list.height
-                    onActivated: {
-                        list.currentIndex = index;
-                        picker.submit(false);
-                    }
+            function revealSelection() {
+                if (visible && currentIndex >= 0 && currentIndex < count)
+                    positionViewAtIndex(currentIndex, GridView.Contain);
+            }
+            onCurrentIndexChanged: Qt.callLater(revealSelection)
+            onHeightChanged: Qt.callLater(revealSelection)
+            onCellWidthChanged: Qt.callLater(revealSelection)
+            onCellHeightChanged: Qt.callLater(revealSelection)
+            ScrollBar.vertical: ThemedScrollBar {
+                policy: picker.galleryRows > picker.visibleRows ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            }
+
+            delegate: SessionCard {
+                tint: sessionTint
+                required property var modelData
+                required property int index
+                width: list.cellWidth - 8
+                height: list.cellHeight - 8
+                session: picker.results[index]
+                overviewModel: sessionOverview
+                selected: list.currentIndex === index
+                activeSession: modelData.runtime_id === DesktopSessions.active
+                previousSession: modelData.runtime_id === DesktopSessions.snapshot.previous
+                interactive: !picker.closeTarget && !DesktopSessions.busy
+                previewsEnabled: picker.visible && y + height > list.contentY && y < list.contentY + list.height
+                onActivated: {
+                    list.currentIndex = index;
+                    picker.submit(false);
                 }
             }
         }

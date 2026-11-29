@@ -22,7 +22,13 @@ PanelWindow {
     color: "transparent"
     WlrLayershell.namespace: "quickshell-context-organizer"
 
-    readonly property var nodes: DesktopSessions.contextCatalog.nodes || []
+    // Home is a pinned scope above the browser, not another editable tree row.
+    readonly property var nodes: (DesktopSessions.contextCatalog.nodes || [])
+        .filter(node => node.id !== DesktopSessions.homeId)
+        .map(node => Object.assign({}, node, {
+            parent_id: node.parent_id === DesktopSessions.homeId ? null : node.parent_id,
+            ancestors: node.ancestors.filter(id => id !== DesktopSessions.homeId)
+        }))
     readonly property bool searching: search.text.trim().length > 0
     readonly property var results: Model.search(nodes, search.text)
     property int resultIndex: 0
@@ -120,7 +126,12 @@ PanelWindow {
             enterColumn(depth + 1);
         } else if (DesktopSessions.switchSession(currentNode.id)) awaiting = "open";
     }
+    function openHome() {
+        if (DesktopSessions.homeId && DesktopSessions.switchSession(DesktopSessions.homeId)) awaiting = "open";
+    }
     function open() {
+        search.text = "";
+        resultIndex = 0;
         const monitor = Hyprland.focusedMonitor;
         const focusedScreen = Quickshell.screens.find(candidate => monitor && candidate.name === monitor.name);
         if (focusedScreen) screen = focusedScreen;
@@ -225,6 +236,7 @@ PanelWindow {
             else if (clipboard.length) { clipboard = []; notice = ""; }
             else visible = false;
         } else if (ctrl && event.key === Qt.Key_F) { search.forceActiveFocus(); search.selectAll(); }
+        else if (ctrl && event.key === Qt.Key_Home) openHome();
         else if (ctrl && event.key === Qt.Key_N) showDialog("create", (event.modifiers & Qt.ShiftModifier) !== 0);
         else if (event.key === Qt.Key_F2) showDialog("rename", false);
         else if (ctrl && event.key === Qt.Key_X) cut();
@@ -363,6 +375,29 @@ PanelWindow {
                         }
                         OrganizerButton { text: "↶ Undo"; enabled: !!DesktopSessions.contextCatalog.can_undo && !DesktopSessions.busy; onClicked: organizer.undo() }
                         OrganizerButton { text: "+ New context"; primary: true; enabled: !DesktopSessions.busy; onClicked: organizer.showDialog("create", false) }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 48
+                    color: "#292d37"
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 15; anchors.rightMargin: 20
+                        OrganizerButton {
+                            text: "⌂  Home"
+                            enabled: !!DesktopSessions.homeId && !DesktopSessions.busy
+                            primary: DesktopSessions.atHome
+                            onClicked: organizer.openHome()
+                        }
+                        Text { text: "All contexts"; color: "#929bad"; font { family: Theme.fontFamily; pixelSize: 12 } }
+                        Item { Layout.fillWidth: true }
+                        Text { text: "Ctrl+Home"; color: "#929bad"; font { family: Theme.fontFamily; pixelSize: 12 } }
+                    }
+                    Rectangle {
+                        anchors { bottom: parent.bottom; left: parent.left; right: parent.right }
+                        height: 1; color: "#393f4c"
                     }
                 }
 

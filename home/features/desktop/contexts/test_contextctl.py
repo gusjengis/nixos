@@ -58,6 +58,36 @@ class ContextTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ctl.ContextError):
                 ctl.create(name)
 
+    def test_work_widget_visibility_is_per_context_and_persisted(self):
+        first = ctl.create("First")
+        second = ctl.create("Second")
+        metadata = ctl.root() / "First/.context/context.json"
+        original = ctl.read_json(metadata)
+        original["custom"] = {"keep": True}
+        ctl.atomic_json(metadata, original)
+        self.assertTrue(ctl.read_context(metadata.parent.parent)["work_widget_visible"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ctl.main(["toggle-work-widget", first["id"]]), 0)
+        self.assertEqual(ctl.read_json(metadata), {**original, "work_widget_visible": False})
+        self.assertFalse(ctl.selected_context(first["id"])["work_widget_visible"])
+        self.assertTrue(ctl.selected_context(second["id"])["work_widget_visible"])
+        # Rebuild discovery from disk, as after reboot; no runtime ID is needed.
+        ctl.index_path().unlink()
+        values = {item["id"]: item for item in ctl.publish()["contexts"]}
+        self.assertFalse(values[first["id"]]["work_widget_visible"])
+        self.assertTrue(values[second["id"]]["work_widget_visible"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ctl.main(["toggle-work-widget", first["id"]]), 0)
+        self.assertEqual(ctl.read_json(metadata), {**original, "work_widget_visible": True})
+
+    def test_unknown_work_widget_owner_does_not_change_metadata(self):
+        ctl.create("First")
+        metadata = ctl.root() / "First/.context/context.json"
+        original = metadata.read_bytes()
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ctl.main(["toggle-work-widget", "missing"]), 1)
+        self.assertEqual(metadata.read_bytes(), original)
+
     def test_work_is_an_ordinary_context_directory(self):
         ctl.create("work/Free")
         self.assertEqual(ctl.scan()[0]["name"], "work/Free")
@@ -897,7 +927,7 @@ class ContextTests(unittest.TestCase):
         item = self.mapped()
         value = ctl.publish(record_activation=True)
         self.assertEqual(value["active_context"], item["id"])
-        self.assertEqual(value["contexts"][0]["window_count"], 3)
+        self.assertEqual(next(c for c in value["contexts"] if c["id"] == item["id"])["window_count"], 3)
         self.assertEqual(ctl.local_state()["last_active"], item["id"])
         path = ctl.runtime_path("desktop-contexts")
         before = path.stat().st_mtime_ns
@@ -931,8 +961,8 @@ class ContextTests(unittest.TestCase):
         with liveness:
             self.assertEqual(ctl.signature(), holder)
             value = ctl.publish(record_activation=True)
+            self.assertTrue(str(ctl.runtime_path("desktop-contexts")).endswith(f"{holder}.json"))
         self.assertIsNone(value["active_context"])
-        self.assertTrue(str(ctl.runtime_path("desktop-contexts")).endswith(f"{holder}.json"))
         with patch.object(ctl, "compositor_live", return_value=True):
             self.assertEqual(ctl.signature(), stale)
         with patch.object(ctl, "compositor_live", return_value=False):
@@ -996,7 +1026,7 @@ class ContextTests(unittest.TestCase):
         ctl.create("Beta")
         home = ctl.root() / "Alpha/.context/notes/Kanban.base"
         home.rename(home.with_name("My board.base"))
-        self.assertEqual(len(ctl.publish()["contexts"]), 2)
+        self.assertEqual(len(ctl.publish()["contexts"]), 3)  # Two saved contexts plus Home.
         ctl.notes("s2")
         self.assertTrue(home.with_name("My board.base").exists())
         self.assertFalse(home.exists())

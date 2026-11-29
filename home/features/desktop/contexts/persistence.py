@@ -858,6 +858,8 @@ def checkpoint(reason="periodic", context_id=None, socket_path=None, operation=N
         raise CheckpointError(f"Context is unavailable: {context_id}")
     contexts = ([context] if context else ctl.known_contexts() if reason == "pre-kill" or runtime_id
                 else ctl.scan(check_working_directories=False))
+    if not context:
+        contexts = ctl.with_home(contexts)
     captured = []
     servers = (context_servers(context, socket_path) if context else
                [Tmux(socket_path)] if reason == "pre-kill" and socket_path else sockets(socket_path))
@@ -1078,6 +1080,17 @@ def checkpoint(reason="periodic", context_id=None, socket_path=None, operation=N
             report(f"{identifier}: {error}; library save deferred, previous library retained")
         else:
             errors.append(f"{identifier}: {error}")
+    # Browser state has its own lifecycle and must also work in contexts without
+    # terminals. A browser failure must not prevent independent terminal saves.
+    if reason != "pre-kill" and not runtime_id:
+        try:
+            import context_chromium
+            context_chromium.checkpoint(context_id)
+        except Exception as exc:
+            if reason == "periodic":
+                report(f"Chromium: {exc}; browser save deferred, previous snapshot retained")
+            else:
+                errors.append(f"Chromium: {exc}")
     if errors:
         notify(errors)
         raise CheckpointError("Checkpoint failed; managed destruction cancelled")

@@ -230,6 +230,7 @@ function M.state(id)
 		snapshot.sessions[#snapshot.sessions + 1] = {
 			id = item.id,
 			name = item.name,
+			role = item.role,
 			closing = item.closing or false,
 			window_count = #windows,
 			windows = windows,
@@ -367,7 +368,7 @@ local function valid_name(name, except)
 	name = name:match("^%s*(.-)%s*$")
 	assert(name ~= "" and not name:find("[%z\1-\31\127]"), "Use a non-empty session name without control characters")
 	for _, item in ipairs(state.sessions) do
-		assert(item.id == except or item.name ~= name, "Session already exists: " .. name)
+		assert(item.role == "home" or item.id == except or item.name ~= name, "Session already exists: " .. name)
 	end
 	return name
 end
@@ -405,7 +406,22 @@ function M.create(name)
 	return item.id
 end
 
+function M.home()
+	for _, item in ipairs(state.sessions) do
+		if item.role == "home" then
+			assert(not item.closing, "Home is still closing")
+			M.switch(item.id)
+			return item.id
+		end
+	end
+	local item = add_session("Home")
+	item.role = "home"
+	M.switch(item.id)
+	return item.id
+end
+
 function M.rename(id, name)
+	assert(session(id).role ~= "home", "Home is the global root")
 	session(id).name = valid_name(name, id)
 	publish()
 end
@@ -586,7 +602,10 @@ finish_closing = function()
 				end
 			end
 			-- Only create a fallback once the final session actually finishes closing.
-			replacement = replacement or add_session("default")
+			if not replacement then
+				replacement = add_session("Home")
+				replacement.role = "home"
+			end
 			if state.active == item.id then
 				changing = true
 				local ok, err = pcall(activate, replacement)
@@ -671,7 +690,15 @@ function M.setup(config)
 			active = "s1",
 			next_id = 2,
 			sessions = {
-				{ id = "s1", name = "default", slots = {}, visible_specials = {}, workspaces = {}, specials = {} },
+				{
+					id = "s1",
+					name = "Home",
+					role = "home",
+					slots = {},
+					visible_specials = {},
+					workspaces = {},
+					specials = {},
+				},
 			},
 		}
 		local initial = session(state.active)
@@ -688,6 +715,21 @@ function M.setup(config)
 					regular(initial, workspace.monitor.name, slot)
 					initial.workspaces[workspace.monitor.name][slot] = name
 				end
+			end
+		end
+	end
+	-- Adopt only the known legacy bootstrap session, never arbitrary names.
+	local has_home = false
+	for _, item in ipairs(state.sessions) do
+		if item.role == "home" then
+			has_home = true
+		end
+	end
+	if not has_home then
+		for _, item in ipairs(state.sessions) do
+			if item.id == "s1" and item.name == "default" then
+				item.name, item.role = "Home", "home"
+				break
 			end
 		end
 	end

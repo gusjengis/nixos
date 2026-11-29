@@ -47,9 +47,9 @@ PanelWindow {
     // rather than only once a fullscreen window is detected. Reserving on
     // detection is circular: the fullscreen geometry is computed from the
     // reserved area, so the window is sized before the reservation exists and
-    // ends up under the notch. Huge margins still suppress the reservation on
-    // ordinary displays, where the bar is meant to overlay.
-    exclusiveZone: notchDisplay || (shown && !hugeMargins) ? Theme.barHeight : 0
+    // ends up under the notch. Ordinary displays use workspace-specific top
+    // gaps; a focus-driven layer exclusion would resize every workspace.
+    exclusiveZone: notchDisplay ? Theme.barHeight : 0
     color: "transparent"
     WlrLayershell.namespace: "quickshell-bar"
     anchors {

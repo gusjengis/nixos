@@ -248,6 +248,7 @@ local config = {
 local sessions = dofile(module_path)
 sessions.setup(config)
 assert(sessions.state().active == "s1")
+assert(sessions.state().sessions[1].role == "home", "bootstrap workspace has explicit Home identity")
 assert(sessions.state().workspaces["DP-1"][7] == "DP-1:7", "adopt without moving windows")
 assert(sessions.special_name("terminal") == "special:terminal")
 sessions.toggle_special("terminal", "DP-1")
@@ -767,8 +768,10 @@ drain_cleanup()
 local fallback = sessions.state().active
 assert(not find_session(named) and fallback ~= "s1" and #sessions.state().sessions == 1)
 assert(
-	find_session(fallback).name == "default" and find_session(fallback).window_count == 0,
-	"closing last session creates a fresh empty default"
+	find_session(fallback).name == "Home"
+		and find_session(fallback).role == "home"
+		and find_session(fallback).window_count == 0,
+	"closing last session creates a fresh empty Home"
 )
 sessions.close(fallback)
 drain_cleanup()
@@ -814,7 +817,7 @@ assert(
 )
 complete_close("address:0x11")
 assert(
-	#sessions.state().sessions == 1 and sessions.state().sessions[1].name == "default",
+	#sessions.state().sessions == 1 and sessions.state().sessions[1].role == "home",
 	"create one fallback only after every named session exits"
 )
 assert(
@@ -879,6 +882,28 @@ local snapshot_file = assert(io.open(base .. ".json", "r"))
 local published = snapshot_file:read("*a")
 snapshot_file:close()
 assert(published:find('"0xdocklaunch"', 1, true), "ordinary launch must publish ownership immediately without interaction")
+local home = sessions.home()
+local same_name = sessions.create("Home")
+assert(same_name ~= home and not find_session(same_name).role, "ordinary Home name never claims root identity")
+assert(sessions.home() == home and sessions.state().active == home, "Home switches by role, not display name")
+assert(not pcall(sessions.rename, home, "Other"), "root cannot be renamed through runtime-only API")
+sessions.close(same_name)
+
+-- Upgrade the old bootstrap in place; its existing workspace addresses survive.
+emit("config.unload")
+local legacy = assert(io.open(base .. ".lua", "w"))
+legacy:write(
+	'return {active="s1",next_id=2,sessions={{id="s1",name="default",slots={},visible_specials={},workspaces={["DP-1"]={[7]="DP-1:7"}},specials={}}}}'
+)
+legacy:close()
+events, rules = {}, {}
+sessions = dofile(module_path)
+sessions.setup(config)
+assert(
+	sessions.state().sessions[1].name == "Home" and sessions.state().sessions[1].role == "home",
+	"legacy default upgrades by bootstrap identity"
+)
+assert(sessions.state().workspaces["DP-1"][7] == "DP-1:7", "Home migration never moves existing workspaces")
 os.remove(base .. ".lua")
 os.remove(base .. ".json")
-print("sessions: scratchpads, session-local pins, reload, focus, hotplug, session closure, and default fallback passed")
+print("sessions: scratchpads, session-local pins, reload, focus, hotplug, closure, Home identity and migration passed")

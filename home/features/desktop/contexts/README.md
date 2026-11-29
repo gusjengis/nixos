@@ -75,6 +75,69 @@ switch contexts. Contexts-disabled hosts retain ordinary browser launches.
 
 Run focused tests with `python3 -m unittest test_context_browser.py` from this directory.
 
+### Chromium persistence
+
+The local Desktop Contexts extension checkpoints ordinary Chromium windows into
+each context's `.context/state/browser.json`. It records URLs, window/tab order,
+pinned and active tabs, logical workspace, monitor and window placement. Cookies,
+logins and Chromium history remain in the shared browser profile. Incognito and
+webapp windows are not persisted. Transient `blob:`, `data:` and executable URLs
+fall back to `about:blank`; scroll position and back/forward stacks are future work.
+
+Restart Chromium once after deployment to load the extension and native messaging
+registration. No browser restart is forced by deployment. The extension directory
+is an editable Home Manager out-of-store link beside this module. One shared
+profile is supported; a second native bridge cannot displace the first.
+
+The extension briefly opens an identification tab once per unmapped window, then
+removes it and restores the previous active tab without focusing another window.
+A random title token identifies the Wayland window; ordinary page titles are never
+used to guess ownership. No debugging port or page-content permission is needed.
+
+Context restore avoids that visible handshake: a narrowly matched extension helper
+starts invisibly on a private staging workspace. The extension preloads a random
+marker tab there before transferring it into each new window. Temporary runtime
+rules match its unique **initial title**, never "the next Chromium window". Windows
+stay hidden/unfocused while their tabs are constructed. One compositor evaluation
+places all completed windows, corrects tiled window identities using saved geometry,
+then reveals the finished result. No-animation rules survive the first render tick
+and disable shortly afterward; cleanup cannot disable a newer restore's reused
+rules. Cursor warps are suppressed.
+The reusable rule pool is serialized across browser restores; rules disable on
+success, failure or inactivity timeout, without rewriting Hyprland config files.
+Timeout cleanup closes only restore-owned windows still on the private workspace.
+The helper is excluded from snapshots and closes after the first restored window.
+It also wakes the extension worker during cold startup without native pinned-tab
+duplication. Existing Chromium needs one restart (or extension reload) after this
+extension update; older bridge versions are rejected rather than restoring noisily.
+
+Tiled identity correction swaps only restored browser windows within the same
+workspace/monitor, never unrelated apps, floating windows or grouped/fullscreen
+windows. The compositor's full tiling tree is still not serialized: cell shapes and
+split sizes remain approximate, while identities are matched to the closest saved
+positions. Floating window geometry remains directly restored.
+
+Tab events are debounced; a periodic refresh catches context/workspace moves.
+Managed close/shutdown also request a fresh snapshot. A missing extension blocks
+managed closure of contexts with Chromium rather than silently losing their tabs.
+Browser-only contexts are supported independently of terminal checkpoints. Closed
+and restoring contexts ignore teardown/partial snapshots. Restore uses stable
+logical window IDs to avoid duplicating completed windows on retry; a failed
+restore preserves the saved snapshot and pauses browser autosave for that runtime.
+
+Use Chromium's ordinary new-tab startup, not **Continue where you left off**:
+context restoration owns reopening windows. Native Ctrl+Shift+T remains available,
+but windows reopened manually that way belong to the context where they appear.
+Browser profiles/cookies are not copied or synced by this feature; URLs in context
+state can contain sensitive information and follow that context's existing sync.
+
+Focused tests: `python3 -m unittest test_context_chromium.py`.
+Extension tests: `node --test test_context_chromium_extension.js`.
+Opt-in real desktop test after deployment (disposable profiles/contexts only):
+`CONTEXT_CHROMIUM_DESKTOP_TESTS=1 python3 -m unittest test_context_chromium_desktop.py`.
+Compositor tests: `lua ../hyprland/config/test_context_browser.lua` and
+`lua ../hyprland/config/test_context_terminals.lua`.
+
 ## Dock inheritance
 
 Dock pins follow the organizer's current logical hierarchy, not filesystem nesting.
@@ -353,9 +416,26 @@ attachments and hidden support files remain excluded at every depth. Existing
 custom boards/views and presentation settings are preserved; hierarchy-owned
 Context formulas and the This context filter follow the current tree.
 
-`contextctl notes --global` opens `~/sessions/.context/notes` in its own isolated
-Obsidian profile, with the full hierarchy nested beneath it. This is an explicit
-global view, not a fallback for conversations without a saved owning context.
+**⌂ Home** replaces the old bootstrap `default` workspace. It is pinned above the
+organizer tree (also reachable with Ctrl+Home while the organizer is open), and
+the menu bar shows its house symbol only for the actual root. Its stable UUID is
+`cd320198-c774-58ac-a98e-3943ff8d7580`; compositor snapshots carry `role: home`.
+Names never confer this role, so ordinary contexts may also be named Home.
+The legacy `s1/default` bootstrap upgrades in place, preserving workspace addresses
+and windows. Opening Home switches only its workspace, never every child's windows.
+
+Home owns `~/sessions/.context/notes`, with all otherwise parentless contexts as
+logical children and the full notebook hierarchy nested beneath it. Existing
+storage paths and ordinary breadcrumbs remain unchanged. Root notes belong to
+Home; descendant cards and conversations retain their original owners. Home has
+its own terminal/browser checkpoint and Obsidian profile, like saved contexts.
+The root cannot be moved or deleted. Targeted chat saves do not traverse every
+ledger through Home; background maintenance/on-demand queries refresh its overview.
+
+`contextctl notes --global` still opens that notebook explicitly. Home is not a
+fallback for conversations without a saved owning context or arbitrary runtimes
+with a matching name. `test_home_context.py` and the Lua session/organizer tests
+cover root identity, collisions, migration, hierarchy and ownership.
 
 Create, rename, move, promote, undo and delete commands reconcile notebook links
 after catalog publication, outside the global mutation lock. The existing catalog
@@ -437,7 +517,13 @@ Obsidian observes an already-recorded transition without duplicating it.
 The bottom-right QuickShell desktop widget displays the active saved context's
 Todo cards above In-Progress cards, refreshing every five seconds. It grows to
 fit the board up to available screen height, without a fixed row/560px cap.
-`Super+Shift+K` toggles it; visibility survives QuickShell reloads. It lives on the top layer,
+`Super+Shift+K` toggles it for the current saved context. Visibility defaults to
+shown and is persisted as `work_widget_visible` in that context's
+`.context/context.json`, alongside its synced configuration. It survives context
+switches, QuickShell restarts and reboot. Runtime-only sessions do not change
+another context's preference. Writes use `contextctl toggle-work-widget UUID`
+under the context mutation lock; rapid toggles queue their original context IDs.
+It lives on the top layer,
 reserves no workspace space, and follows workspace switches above application windows.
 Long lists scroll, initially positioned at the active-work end; In-Progress cards
 are never truncated. Runtime-only sessions show no widget. Ownership comes from

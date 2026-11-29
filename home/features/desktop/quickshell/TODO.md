@@ -14,9 +14,13 @@
   system tray, clock, and shared theme.
 - Quickshell notification server with focused-monitor toasts and a status-bar
   inbox retaining the 50 most recent non-transient notifications.
-- Per-monitor huge-margin mode (`SUPER+F12`, active monitor only), declared in
-  each host's `monitors.lua` through `monitor-modes.lua`. Monitors in that mode
-  keep their window size when the bar opens; others reserve space for it.
+- Per-workspace huge-margin mode (`SUPER+F12`, active workspace only), default
+  on, with geometry declared in each host's `monitors.lua` through
+  `monitor-modes.lua`. Exact workspace rules keep geometry fixed even while
+  inactive; switching publishes visibility only, without rewriting gaps or
+  changing Dock/bar layer reservations.
+  Margins off auto-hides the Dock and hides Kanban over occupied workspaces;
+  margins on keeps window size when the bar opens.
 
 Run `rehome` with this revision on each remote machine before using its app list.
 SSH must authenticate noninteractively. Host discovery includes Linux Tailnet

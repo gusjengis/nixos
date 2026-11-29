@@ -121,7 +121,8 @@ class FlowTests(unittest.TestCase):
                 ctl.watch()
         self.assertEqual(len(scans), 1)
         refresh.assert_called_once()
-        self.assertEqual(ctl.read_json(ctl.runtime_path("desktop-contexts"))["contexts"][0]["window_count"], 2)
+        contexts = ctl.read_json(ctl.runtime_path("desktop-contexts"))["contexts"]
+        self.assertEqual(next(item for item in contexts if item["id"] == self.first["id"])["window_count"], 2)
 
     def test_organization_never_probes_any_work_root(self):
         original = Path.is_dir
@@ -174,7 +175,7 @@ class FlowTests(unittest.TestCase):
                 patch.object(library, "publish_scopes"), patch.object(library, "sync_context") as sync:
             contexts = ctl.known_contexts()
             library.sync_dirty(contexts)
-            self.assertEqual(sync.call_count, 2)
+            self.assertEqual(sync.call_count, 3)  # Two saved owners plus Home.
             sync.reset_mock()
             library.sync_dirty(contexts)
             sync.assert_not_called()

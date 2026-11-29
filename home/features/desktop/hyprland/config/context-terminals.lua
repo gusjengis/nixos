@@ -138,6 +138,81 @@ function M.place(runtime_id, placement)
 	return true
 end
 
+-- Minimum-cost assignment of restored window identities to the tile cells
+-- Hyprland actually produced. Does not touch other apps, focus, or workspace view.
+local function assignment(cost, n)
+	local u, v, p, way = {}, {}, { [0] = 0 }, {}
+	for i = 0, n do u[i], v[i] = 0, 0 end
+	for i = 1, n do
+		p[0] = i
+		local j0, minimum, used = 0, {}, {}
+		for j = 1, n do minimum[j] = math.huge end
+		repeat
+			used[j0] = true
+			local i0, delta, j1 = p[j0], math.huge, nil
+			for j = 1, n do
+				if not used[j] then
+					local value = cost[i0][j] - u[i0] - v[j]
+					if value < minimum[j] then minimum[j], way[j] = value, j0 end
+					if minimum[j] < delta then delta, j1 = minimum[j], j end
+				end
+			end
+			for j = 0, n do
+				if used[j] then u[p[j]], v[j] = u[p[j]] + delta, v[j] - delta
+				elseif j > 0 then minimum[j] = minimum[j] - delta end
+			end
+			j0 = j1
+		until not p[j0]
+		repeat
+			local j1 = way[j0]
+			p[j0], j0 = p[j1], j1
+		until j0 == 0
+	end
+	local result = {}
+	for j = 1, n do result[p[j]] = j end
+	return result
+end
+
+function M.reorder(placements)
+	local groups = {}
+	for _, placement in ipairs(placements) do
+		local key = "address:" .. placement.address:gsub("^address:", "")
+		local window = assert(hl.get_window(key), "Restored window disappeared")
+		if not placement.floating and not window.floating and (placement.fullscreen or 0) == 0
+			and (placement.fullscreen_client or 0) == 0 and not window.group then
+			local monitor = output(placement.monitor)
+			local name = monitor.name .. ":" .. window.workspace.name
+			groups[name] = groups[name] or {}
+			local actual = { x = window.at.x, y = window.at.y, width = window.size.x, height = window.size.y }
+			table.insert(groups[name], { key = key, desired = rectangle(monitor, placement.geometry), actual = actual })
+		end
+	end
+	for _, group in pairs(groups) do
+		local cost, occupied, position = {}, {}, {}
+		for i, item in ipairs(group) do
+			cost[i], occupied[i], position[i] = {}, i, i
+			for j, cell in ipairs(group) do
+				local a, b = item.desired, cell.actual
+				-- Normalize to keep portrait/landscape and size differences comparable.
+				local sx, sy = math.max(a.width, b.width, 1), math.max(a.height, b.height, 1)
+				cost[i][j] = ((a.x + a.width / 2 - b.x - b.width / 2) / sx)^2
+					+ ((a.y + a.height / 2 - b.y - b.height / 2) / sy)^2
+					+ ((a.width - b.width) / sx)^2 + ((a.height - b.height) / sy)^2
+			end
+		end
+		local target = assignment(cost, #group)
+		for i = 1, #group do
+			local destination, source = target[i], position[i]
+			if source ~= destination then
+				local other = occupied[destination]
+				dispatch(hl.dsp.window.swap({ window = group[i].key, target = group[other].key }))
+				occupied[source], occupied[destination] = other, i
+				position[i], position[other] = destination, source
+			end
+		end
+	end
+end
+
 function M.view(runtime_id, view)
 	-- Background restoration must not reclaim focus after the user switches away.
 	if require("sessions").state().active ~= runtime_id then

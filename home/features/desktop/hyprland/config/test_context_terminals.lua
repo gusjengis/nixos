@@ -60,7 +60,7 @@ local function reset()
 		end,
 		dsp = {
 			window = { float = operation("float"), move = operation("move"), resize = operation("resize"),
-				fullscreen_state = operation("fullscreen") },
+				fullscreen_state = operation("fullscreen"), swap = operation("swap") },
 			workspace = { move = operation("workspace_move") },
 		},
 	}
@@ -191,6 +191,55 @@ test("dispatch failure aborts placement", function()
 	fail_dispatch = "workspace_move"
 	fails(function() module.place("s2", placement()) end, "dispatch refused")
 	equal(#operations, 4)
+end)
+
+test("bottom-left and bottom-right tile identities corrected without focus", function()
+	local windows = {
+		["address:left"] = { at = { x = 960, y = 540 }, size = { x = 960, y = 540 }, workspace = { name = "ws" }, floating = false },
+		["address:right"] = { at = { x = 0, y = 540 }, size = { x = 960, y = 540 }, workspace = { name = "ws" }, floating = false },
+	}
+	hl.get_window = function(key) return windows[key] end
+	module.reorder({
+		placement({ address = "left", floating = false, geometry = { 0, .5, .5, .5 } }),
+		placement({ address = "right", floating = false, geometry = { .5, .5, .5, .5 } }),
+	})
+	equal(#operations, 1)
+	equal(operations[1].kind, "swap")
+	equal(operations[1].args.window, "address:left")
+	equal(operations[1].args.target, "address:right")
+	equal(#switches, 0)
+end)
+
+test("tile correction never swaps across workspaces or touches floating windows", function()
+	local windows = {
+		["address:a"] = { at = { x = 960, y = 0 }, size = { x = 960, y = 1080 }, workspace = { name = "one" }, floating = false },
+		["address:b"] = { at = { x = 0, y = 0 }, size = { x = 960, y = 1080 }, workspace = { name = "two" }, floating = false },
+		["address:float"] = { floating = true },
+	}
+	hl.get_window = function(key) return windows[key] end
+	module.reorder({ placement({ address = "a", floating = false }),
+		placement({ address = "b", floating = false }), placement({ address = "float" }) })
+	equal(#operations, 0)
+end)
+
+test("tile assignment resolves a three-window permutation", function()
+	local windows = {}
+	for i, x in ipairs({ 1280, 0, 640 }) do
+		windows["address:" .. i] = { at = { x = x, y = 0 }, size = { x = 640, y = 1080 }, workspace = { name = "ws" }, floating = false }
+	end
+	hl.get_window = function(key) return windows[key] end
+	local original = hl.dispatch
+	hl.dispatch = function(op)
+		local result = original(op)
+		local a, b = windows[op.args.window], windows[op.args.target]
+		a.at, b.at = b.at, a.at
+		return result
+	end
+	local placements = {}
+	for i = 1, 3 do placements[i] = placement({ address = tostring(i), floating = false, geometry = { (i - 1) / 3, 0, 1/3, 1 } }) end
+	module.reorder(placements)
+	for i = 1, 3 do equal(windows["address:" .. i].at.x, (i - 1) * 640) end
+	equal(#operations, 2)
 end)
 
 test("view restores per-output slots, hides old specials, shows roles without launching", function()

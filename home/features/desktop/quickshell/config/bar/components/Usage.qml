@@ -32,7 +32,7 @@ Rectangle {
         layer.enabled: true
         layer.effect: MultiEffect {
             colorization: 1
-            colorizationColor: "#ffffff"
+            colorizationColor: Theme.barText
         }
     }
 

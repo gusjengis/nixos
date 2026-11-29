@@ -44,6 +44,8 @@ def group_id(path):
 
 def resolve(contexts, layout=None):
     layout = load() if layout is None else layout
+    home = next((item for item in contexts if item["id"] == ctl.HOME_ID), None)
+    contexts = [item for item in contexts if item["id"] != ctl.HOME_ID]
     by_path = {Path(item["name"]): item["id"] for item in contexts}
     # Legacy directory-only containers remain navigable and editable.
     for path in list(by_path):
@@ -75,7 +77,8 @@ def resolve(contexts, layout=None):
                                  "path": str(ctl.root() / path), "cwd": str(ctl.root() / path),
                                  "runtime_id": None, "window_count": 0}
         if identifier in nodes:
-            nodes[identifier].update(label=entry["label"], parent_id=entry["parent_id"])
+            nodes[identifier].update(label=entry["label"],
+                                     parent_id=None if entry["parent_id"] == ctl.HOME_ID else entry["parent_id"])
     for node in nodes.values():
         node["unplaced"] = node["parent_id"] is not None and node["parent_id"] not in nodes
         if node["unplaced"]:
@@ -94,11 +97,20 @@ def resolve(contexts, layout=None):
         node["ancestors"] = ancestors
         node["breadcrumb"] = " / ".join(nodes[key]["label"] for key in [*ancestors, node["id"]])
         node["child_count"] = sum(other["parent_id"] == node["id"] for other in nodes.values())
-    return sorted(nodes.values(), key=lambda node: (node["label"].casefold(), node["id"]))
+    result = sorted(nodes.values(), key=lambda node: (node["label"].casefold(), node["id"]))
+    if home:
+        for node in result:
+            node["parent_id"] = node["parent_id"] or ctl.HOME_ID
+            node["ancestors"].insert(0, ctl.HOME_ID)
+        result.insert(0, home | {"is_group": False, "parent_id": None, "ancestors": [],
+                               "breadcrumb": "Home", "unplaced": False,
+                               "runtime_id": home.get("runtime_id"),
+                               "child_count": sum(node["parent_id"] == ctl.HOME_ID for node in result)})
+    return result
 
 
 def entry(node):
-    result = {"label": node["label"], "parent_id": node["parent_id"]}
+    result = {"label": node["label"], "parent_id": None if node["parent_id"] == ctl.HOME_ID else node["parent_id"]}
     if node["is_group"]:
         result["group_path"] = str(Path(node["path"]).relative_to(ctl.root()))
     return result
@@ -132,6 +144,9 @@ def commit(before, after, description):
 
 
 def change(identifiers, parent=None, new_label=None):
+    if ctl.HOME_ID in identifiers:
+        raise ctl.ContextError("Home is the global root and cannot be moved or renamed")
+    parent = None if parent == ctl.HOME_ID else parent
     before = load()
     contexts = ctl.scan(check_working_directories=False)
     nodes = {node["id"]: node for node in resolve(contexts, before)}
@@ -169,6 +184,7 @@ def change(identifiers, parent=None, new_label=None):
 
 
 def create(name, parent=None):
+    parent = None if parent == ctl.HOME_ID else parent
     label(name)
     before = load()
     nodes = resolve(ctl.scan(check_working_directories=False), before)
@@ -234,6 +250,8 @@ def trash_contexts(identifiers):
         raise ctl.ContextError("Select existing contexts to delete")
     selected = [nodes[identifier] for identifier in identifiers]
     for node in selected:
+        if node["id"] == ctl.HOME_ID:
+            raise ctl.ContextError("Home is the global root and cannot be deleted")
         if node["runtime_id"]:
             raise ctl.ContextError(f"Close running context {node['label']!r} before deleting it")
         if node["child_count"]:

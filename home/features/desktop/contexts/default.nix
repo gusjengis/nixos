@@ -78,6 +78,13 @@ let
       exec python3 -B "${featureDir}/session_exit.py"
     '';
   };
+  contextChromium = pkgs.writeShellApplication {
+    name = "context-chromium-host";
+    runtimeInputs = [ notebookPython inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland ];
+    text = ''
+      exec python3 -B "${featureDir}/context_chromium.py" --native "$@"
+    '';
+  };
 in
 {
   options.desktopContexts.enable =
@@ -87,6 +94,24 @@ in
     };
 
   config = lib.mkIf config.desktopContexts.enable {
+    # Extension source stays editable beside this owning module. Registration is
+    # immutable rebuild-controlled launch metadata, not application preferences.
+    xdg.configFile."desktop-contexts/chromium" = lib.mkIf config.desktopEnv.enable {
+      source = config.lib.file.mkOutOfStoreSymlink "${featureDir}/chromium";
+    };
+    xdg.configFile."chromium/NativeMessagingHosts/org.desktop_contexts.chromium.json" =
+      lib.mkIf config.desktopEnv.enable {
+        text = builtins.toJSON {
+          name = "org.desktop_contexts.chromium";
+          description = "Desktop context browser snapshots";
+          path = "${contextChromium}/bin/context-chromium-host";
+          type = "stdio";
+          allowed_origins = [ "chrome-extension://fkampjjiakeipdedibbocakcahahehpa/" ];
+        };
+      };
+    programs.chromium.commandLineArgs = lib.mkIf config.desktopEnv.enable [
+      "--load-extension=${config.xdg.configHome}/desktop-contexts/chromium"
+    ];
     home.packages = [
       checkpoint
       shutdownBarrier

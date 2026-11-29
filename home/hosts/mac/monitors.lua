@@ -130,6 +130,7 @@ monitorModes.configure({
 	},
 	["eDP-1"] = {
 		enabled = false,
+		bar_reserved = true,
 		margins = { top = 100, right = 278, bottom = 100, left = 278 },
 	},
 })

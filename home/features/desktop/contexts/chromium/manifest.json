@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Desktop Contexts",
+  "version": "0.1.0",
+  "description": "Save ordinary Chromium windows and tabs with their desktop context.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkMTMPvVrBXX1Gs07Kwm9anHOWeibXFETeze5w7O/fYLIrd6gsRoZsuQYydrnv0xt4Uj8pcnua8MaCmWjkjLI9Z8BmjrKWaYgwSR8sg67JyZVdIhrIC7hFeUxtO4QMwJQlXseKsVRziMEy4J6mYgqE6kOawdEe9u6MXVTEyKUJMh2DKW8fNP4N4hvt/jyRzZj2QFxkGBE37K+vfBxkQvNuJLUxwJk8Ra4BsUIWY3cpsmIY2q8X/xEMFHWglj/x8mi3VZZ7cPl7Bqx6SLw/fzri6gdBIcfvshNVDcKKlrhNwcekAYA+plOdzJw2zf8+ionQQ2/+At8hO74l30kwABY9wIDAQAB",
+  "permissions": ["tabs", "storage", "nativeMessaging", "alarms"],
+  "background": {"service_worker": "background.js"},
+  "incognito": "not_allowed"
+}

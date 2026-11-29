@@ -14,7 +14,7 @@ import notebook
 import yaml
 
 MANIFEST = ".obsidian/context-hierarchy.json"
-GLOBAL_ID = "cd320198-c774-58ac-a98e-3943ff8d7580"
+GLOBAL_ID = ctl.HOME_ID
 
 
 def manifest(vault):
@@ -109,8 +109,10 @@ def board(vault, value):
 
 def reconcile(nodes):
     """Caller serializes hierarchy mutations; watcher also retries incoming changes."""
+    nodes = [node | {"parent_id": None if node["parent_id"] == GLOBAL_ID else node["parent_id"]}
+             for node in nodes if node["id"] != GLOBAL_ID]
     plans = [plan(nodes, node) for node in nodes if not node["is_group"]]
-    global_node = {"id": GLOBAL_ID, "path": str(ctl.root()), "breadcrumb": "All contexts"}
+    global_node = {"id": GLOBAL_ID, "path": str(ctl.root()), "breadcrumb": "Home"}
     global_vault = ctl.root() / ".context/notes"
     notebook.setup(global_vault)
     global_nodes = [node | {"parent_id": node["parent_id"] or GLOBAL_ID} for node in nodes]
@@ -185,7 +187,7 @@ def owner(vault, identifier, name):
         # Recheck current hierarchy, not merely an old manifest left by a move.
         import organization
         nodes = {node["id"]: node for node in organization.resolve(ctl.known_contexts())}
-        chain = [*nodes[mount["id"]]["ancestors"], mount["id"]]
+        chain = [key for key in [*nodes[mount["id"]]["ancestors"], mount["id"]] if key != GLOBAL_ID]
         if identifier != GLOBAL_ID and identifier not in chain[:-1]:
             raise ctl.ContextError("Child notebook moved; refresh the parent notebook")
         visible = chain if identifier == GLOBAL_ID else chain[chain.index(identifier) + 1:]
