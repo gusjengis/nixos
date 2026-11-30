@@ -12,16 +12,10 @@ let
   # replaces building it by hand in ~/Documents/Code/Hyprland on every machine.
   # The portal is taken from the same flake on purpose: its version has to match
   # the compositor or screen sharing and file pickers misbehave.
-  hyprlandPackages = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system};
-  hyprland =
-    if pkgs.stdenv.hostPlatform.isAarch64 then
-      hyprlandPackages.hyprland.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [ ./portable-layer-render.patch ];
-      })
-    else
-      hyprlandPackages.hyprland;
-  glassPackage = pkgs.callPackage ./glass/package.nix { inherit hyprland; };
-  bordersPackage = pkgs.callPackage ./borders.nix { inherit hyprland; };
+  hyprlandPackages = pkgs.fleetHyprlandPackages;
+  hyprland = hyprlandPackages.hyprland;
+  glassPackage = pkgs.buildCache.make (pkgs.callPackage ./glass/package.nix { inherit hyprland; });
+  bordersPackage = pkgs.buildCache.cmake (pkgs.callPackage ./borders.nix { inherit hyprland; });
 
   homeRoot = "${repoRoot}/home";
   configDir = "${homeRoot}/features/desktop/hyprland/config";

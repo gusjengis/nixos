@@ -9,8 +9,8 @@
 let
   # hyprctl has to come from the same fork as the running compositor: its
   # `dispatch` takes Lua, which the nixpkgs build does not speak.
-  hyprlandPackages = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system};
-  hyprpickerPackage = inputs.hyprpicker.packages.${pkgs.stdenv.hostPlatform.system}.hyprpicker;
+  hyprlandPackages = pkgs.fleetHyprlandPackages;
+  hyprpickerPackage = pkgs.buildCache.cmake inputs.hyprpicker.packages.${pkgs.stdenv.hostPlatform.system}.hyprpicker;
   configRoot = "${repoRoot}/home/features/desktop/quickshell/config";
   desktopFiles = pkgs.writeShellApplication {
     name = "context-desktop-files";
@@ -34,7 +34,7 @@ let
   # Palette lookup here is cache-only (reads metadata.json); matugen itself is
   # only ever invoked by generate-palettes.py, which now lives in the
   # Wallpapers repo and is run by its scheduled GitHub Actions job.
-  wallpaperctl = pkgs.rustPlatform.buildRustPackage {
+  wallpaperctl = pkgs.buildCache.rust (pkgs.rustPlatform.buildRustPackage {
     pname = "wallpaperctl";
     version = "0.1.0";
     src = lib.fileset.toSource {
@@ -60,7 +60,7 @@ let
         } \
         --set-default WALLPAPER_FALLBACK_LOCATION ${sunFallbackLocation}
     '';
-  };
+  });
   # Publishes curation.json and collects whatever the scheduled fetcher pushed.
   # Shared by the picker's Ctrl+D and the hourly timer below, which is why the
   # script itself takes a lock rather than relying on the callers.

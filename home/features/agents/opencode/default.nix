@@ -17,7 +17,7 @@ let
   claudeAuth = import ./claude-auth.nix { inherit pkgs; };
   boundedNotify = import ./peripheral-plugins.nix { inherit pkgs; };
   sessionPolicy = import ../../../../system/modules/session-policy/materialize.nix { inherit pkgs; };
-  hyprlandPackages = inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system};
+  hyprlandPackages = pkgs.fleetHyprlandPackages;
   sessionNotify = pkgs.writeShellApplication {
     name = "opencode-session-notify";
     runtimeInputs = lib.optional config.desktopEnv.enable hyprlandPackages.hyprland ++ [

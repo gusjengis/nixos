@@ -30,7 +30,7 @@ let
         ${if config.windowsVm.remotesFile != null then "--csv" else toString remoteManifest} "$@"
     '';
   };
-  vicinaePackage = inputs.vicinae.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
+  vicinaePackage = pkgs.buildCache.cmake (inputs.vicinae.packages.${pkgs.stdenv.hostPlatform.system}.default.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [ ./spotlight-layout.patch ./spotlight-glass.patch ./spotlight-suggestion.patch ./spotlight-placement.patch ./spotlight-parity.patch ./spotlight-command-suggestions.patch ./icon-refresh.patch ./workspace-tracking.patch ./launch-identity.patch ]
       ++ lib.optional cfg.remoteOnly ./dmenu-icons.patch;
     postPatch = (old.postPatch or "") + ''
@@ -41,10 +41,10 @@ let
         --replace-fail 'menu bar occupies top 37px' 'menu bar occupies top 30px' \
         --replace-fail 'Window.margins.top: 37' 'Window.margins.top: 30'
     '';
-  });
+  }));
   vicinaeWithGlass = pkgs.writeShellApplication {
     name = "vicinae-with-glass";
-    runtimeInputs = [ vicinaePackage inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland pkgs.jq pkgs.coreutils ];
+    runtimeInputs = [ vicinaePackage pkgs.fleetHyprlandPackages.hyprland pkgs.jq pkgs.coreutils ];
     text = ''
       ${lib.optionalString cfg.remoteOnly ''
         export VICINAE_OVERRIDES="${configDir}/remotes.json"

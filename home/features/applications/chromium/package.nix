@@ -11,7 +11,7 @@ pkgs.chromium.override {
   enableWideVine = true;
   newScope = scope: pkgs.newScope (scope // {
     mkChromiumDerivation = build:
-      (scope.mkChromiumDerivation build).overrideAttrs (old: {
+      pkgs.buildCache.chromium ((scope.mkChromiumDerivation build).overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           (sourceFile "macos-theme.patch")
           (sourceFile "quickshell-menu.patch")
@@ -31,6 +31,6 @@ pkgs.chromium.override {
           ninja -C out/Release -j$NIX_BUILD_CORES obj/chrome/browser/ui/color/mixers/native_chrome_color_mixer_mac.o
           ninja -C out/Release -j$NIX_BUILD_CORES obj/ui/views/views/menu_runner_impl_quickshell.o
         '';
-      });
+      }));
   });
 }

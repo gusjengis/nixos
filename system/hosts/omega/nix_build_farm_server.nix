@@ -9,7 +9,9 @@ let
   cfg = config.nixBuildFarm;
   signKeyPath = "/var/lib/nix-cache/cache-priv-key.pem";
   keyName = "omega-1";
-  coresPerJob = 6;
+  # Omega has 32 GiB RAM and also hosts inference. Bound parallel compilers,
+  # especially when native and emulated Chromium builds overlap.
+  coresPerJob = 4;
   minFreeGiB = 50;
   maxFreeGiB = 200;
   retentionDays = 30;
@@ -31,11 +33,38 @@ in
   nix.settings = {
     max-jobs = cfg.maxJobs;
     cores = coresPerJob;
+    system-features = [ "fleet-compile" ];
+    extra-sandbox-paths = [ "/var/cache/nix-compiler" ];
     trusted-users = [ cfg.sshUser ];
     secret-key-files = [ signKeyPath ];
     min-free = minFreeGiB * 1024 * 1024 * 1024;
     max-free = maxFreeGiB * 1024 * 1024 * 1024;
   };
+
+  # Shared only by trusted Nix builders. Outside the store so GC cannot discard
+  # warm compiler caches. The setgid bit preserves the nixbld group on entries.
+  systemd.tmpfiles.rules = [
+    "d /var/cache/nix-compiler 2770 root nixbld -"
+    "d /var/cache/nix-compiler/ccache 2770 root nixbld -"
+  ];
+
+  # sccache's disk backend cannot safely be shared by sandbox-local servers.
+  # A Unix-socket-only backend keeps builds sandboxed and supports concurrent
+  # build users. Bounded to 2 GiB RAM; snapshots persist across server restarts.
+  services.redis.servers.compiler-cache = {
+    enable = true;
+    port = 0;
+    group = "nixbld";
+    unixSocket = "/var/cache/nix-compiler/redis.sock";
+    unixSocketPerm = 770;
+    settings = {
+      maxmemory = "2gb";
+      maxmemory-policy = "allkeys-lru";
+      save = [ "300 1" ];
+    };
+  };
+  systemd.services.redis-compiler-cache.after = [ "systemd-tmpfiles-setup.service" ];
+  systemd.services.redis-compiler-cache.serviceConfig.ReadWritePaths = [ "/var/cache/nix-compiler" ];
 
   nix.gc = {
     automatic = true;

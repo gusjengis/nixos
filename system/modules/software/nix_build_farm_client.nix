@@ -85,7 +85,7 @@ in
 
     maxJobs = lib.mkOption {
       type = lib.types.ints.positive;
-      default = 4;
+      default = 2;
       description = "Concurrent jobs advertised for the remote builder.";
     };
 
@@ -125,6 +125,7 @@ in
         "benchmark"
         "kvm"
         "nixos-test"
+        "fleet-compile"
       ])
     ]
     ++
@@ -132,11 +133,14 @@ in
         (
           system:
           # User-mode emulation cannot provide hardware virtualisation.
-          buildMachine system cfg.client.emulatedSpeedFactor [ "big-parallel" ]
+          (buildMachine system cfg.client.emulatedSpeedFactor [ "big-parallel" "fleet-compile" ]) // {
+            # Emulation is opt-in per derivation, never a general ARM builder.
+            mandatoryFeatures = [ "fleet-compile" ];
+          }
         )
         (
           lib.filter (
-            system: system != cfg.nativeSystem && system != config.nixpkgs.hostPlatform.system
+            system: system != cfg.nativeSystem
           ) cfg.emulatedSystems
         );
 

@@ -5,6 +5,9 @@
     nixpkgs.url = "nixpkgs/nixpkgs-unstable";
     # Update Obsidian independently: nix flake update nixpkgs-obsidian && rehome
     nixpkgs-obsidian.url = "nixpkgs/nixpkgs-unstable";
+    # Stock Handy includes the modifier-release fix; update independently so
+    # removing our Rust patch does not require a fleet-wide nixpkgs upgrade.
+    nixpkgs-handy.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     # Keep system and Home Manager package sets independent during migration.
     nixpkgs-system.url = "github:NixOS/nixpkgs/nixos-unstable";
     lanzaboote = {
@@ -96,13 +99,26 @@
             # Make the flake inputs reachable from any module through `pkgs`.
             (final: prev: {
               inputs = inputs;
+              buildCache = import ./home/packages/build-cache.nix { pkgs = final; };
+              fleetHyprlandPackages =
+                let
+                  upstream = inputs.hyprland.packages.${system};
+                  patched = upstream.hyprland.overrideAttrs (old: {
+                    patches = (old.patches or [ ]) ++ lib.optional final.stdenv.hostPlatform.isAarch64
+                      ./home/features/desktop/hyprland/portable-layer-render.patch;
+                  });
+                in upstream // { hyprland = final.buildCache.cmake patched; };
+              handy = (import inputs.nixpkgs-handy {
+                inherit system;
+                config.allowUnfree = true;
+              }).handy;
               strata =
                 let
                   source = inputs.strata-source;
                   manifest = builtins.fromTOML (builtins.readFile "${source}/Cargo.toml");
                   strataPkgs = inputs.strata.inputs.nixpkgs.legacyPackages.${system};
                 in
-                inputs.strata.packages.${system}.default.overrideAttrs (oldAttrs: {
+                final.buildCache.rust (inputs.strata.packages.${system}.default.overrideAttrs (oldAttrs: {
                   version = manifest.package.version;
                   src = source;
                   patches = (oldAttrs.patches or [ ]) ++ [
@@ -134,7 +150,7 @@
                     strataPkgs.fontconfig
                     strataPkgs.xdg-utils
                   ];
-                });
+                }));
               obsidian = (import inputs.nixpkgs-obsidian {
                 inherit system;
                 config.allowUnfree = true;
@@ -274,6 +290,26 @@
           }
           // lib.optionalAttrs (system == "x86_64-linux") {
             install-iso = installerIso;
+            # Cross builds have different dependency closures from native ARM.
+            # Validate these explicitly on Omega before promoting a package
+            # from the cached-QEMU fallback used by the Mac configuration.
+            arm-cross-chromium =
+              let
+                cross = import nixpkgs {
+                  localSystem = system;
+                  crossSystem = "aarch64-unknown-linux-gnu";
+                  config.allowUnfree = true;
+                };
+              in import ./home/features/applications/chromium/package.nix {
+                pkgs = cross // { buildCache = import ./home/packages/build-cache.nix { pkgs = cross; }; };
+              };
+            arm-cross-tmux =
+              let
+                cross = import nixpkgs {
+                  localSystem = system;
+                  crossSystem = "aarch64-unknown-linux-gnu";
+                };
+              in import ./home/features/terminal/tmux/package.nix { pkgs = cross; };
           }
         );
 
@@ -300,6 +336,7 @@
           {
             # Builds the installer, which also runs its tests.
             installer = installerFor system;
+            compiler-cache = pkgs.callPackage ./home/packages/build-cache-check.nix { };
 
             installer-lint = pkgs.runCommand "installer-lint" { nativeBuildInputs = [ pkgs.ruff ]; } ''
               cd ${./system/install/installer}

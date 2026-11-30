@@ -23,7 +23,7 @@ let
   tintPython = pkgs.python3.withPackages (ps: [ ps.pillow ps.numpy ]);
   desktopTint = pkgs.writeShellApplication {
     name = "desktop-tint";
-    runtimeInputs = [ inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland ];
+    runtimeInputs = [ pkgs.fleetHyprlandPackages.hyprland ];
     text = ''
       exec ${tintPython}/bin/python3 "${configRoot}/desktop_tint.py" "$@"
     '';

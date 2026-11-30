@@ -31,7 +31,7 @@ let
       pkgs.strata
       pkgs.glib
       checkpoint
-      inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
+      pkgs.fleetHyprlandPackages.hyprland
     ];
     text = ''
       exec python3 -B "${featureDir}/contextctl.py" "$@"
@@ -54,7 +54,7 @@ let
       (import ../../agents/opencode/package.nix { inherit pkgs inputs repoRoot; }).launcher
     ]
     ++ lib.optionals config.desktopEnv.enable [
-      inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland
+      pkgs.fleetHyprlandPackages.hyprland
     ];
     text = ''
       exec python3 -B "${featureDir}/persistence.py" "$@"
@@ -73,14 +73,14 @@ let
   };
   sessionExit = pkgs.writeShellApplication {
     name = "context-session-exit";
-    runtimeInputs = [ python checkpoint inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland ];
+    runtimeInputs = [ python checkpoint pkgs.fleetHyprlandPackages.hyprland ];
     text = ''
       exec python3 -B "${featureDir}/session_exit.py"
     '';
   };
   contextChromium = pkgs.writeShellApplication {
     name = "context-chromium-host";
-    runtimeInputs = [ notebookPython inputs.hyprland.packages.${pkgs.stdenv.hostPlatform.system}.hyprland ];
+    runtimeInputs = [ notebookPython pkgs.fleetHyprlandPackages.hyprland ];
     text = ''
       exec python3 -B "${featureDir}/context_chromium.py" --native "$@"
     '';

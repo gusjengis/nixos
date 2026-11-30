@@ -7,7 +7,7 @@
 
 let
   wallpaperSource = ../../features/desktop/wallpaper;
-  wallpaperctl = pkgs.rustPlatform.buildRustPackage {
+  wallpaperctl = pkgs.buildCache.rust (pkgs.rustPlatform.buildRustPackage {
     pname = "wallpaperctl";
     version = "0.1.0";
     src = lib.fileset.toSource {
@@ -25,7 +25,7 @@ let
       wrapProgram $out/bin/wallpaperctl \
         --prefix PATH : ${lib.makeBinPath [ pkgs.awww pkgs.imagemagick ]}
     '';
-  };
+  });
   # Shared autostart.lua launches hyprpaper by name. Replace only that command
   # on this host; wallpaperctl below talks directly to awww (swww's successor).
   wallpaperStartup = pkgs.writeShellScriptBin "hyprpaper" ''
