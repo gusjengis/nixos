@@ -3,9 +3,15 @@ let
   pkgs = opencode.inputs.nixpkgs.legacyPackages.${system};
   dependencies = pkgs.callPackage "${opencode}/nix/node_modules.nix" ({
     rev = "dc2ffcf";
-  } // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
-    hash = "sha256-s8XswivimwgzG0wMleHee5zliDKd+UC84eAvBvzr6cI=";
+  } // pkgs.lib.optionalAttrs (builtins.hasAttr system dependencyHashes) {
+    hash = dependencyHashes.${system};
   });
+  # Keep hashes paired with this pinned source/Bun dependency closure. Native
+  # optional dependencies make the canonicalized tree architecture-specific.
+  dependencyHashes = {
+    x86_64-linux = "sha256-s8XswivimwgzG0wMleHee5zliDKd+UC84eAvBvzr6cI=";
+    aarch64-linux = "sha256-5NbIY40rdIfcXcGIiVkx5km31Mj0zodCuZfEjaiCIyw=";
+  };
 in
 (pkgs.callPackage "${opencode}/nix/opencode.nix" { node_modules = dependencies; }).overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [ ./model-carry.patch ./todo-title.patch ./context-sessions.patch ./agent-colors.patch ./legacy-transfer.patch ./history-picker.patch ./accounts.patch ./profile-roots.patch ./handoff.patch ];
