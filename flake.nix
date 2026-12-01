@@ -100,6 +100,18 @@
             (final: prev: {
               inputs = inputs;
               buildCache = import ./home/packages/build-cache.nix { pkgs = final; };
+              fleetBuilds = {
+                # Cross-first for customized ARM programs. Unverified cross
+                # targets may block a build; they must not silently use QEMU.
+                select = name: native:
+                  let
+                    fallbacks = import ./home/packages/arm-fallbacks.nix;
+                  in
+                  assert lib.all (entry: (entry.reason or "") != "" && (entry.evidence or "") != "") (builtins.attrValues fallbacks);
+                  if system != "aarch64-linux" || builtins.hasAttr name fallbacks
+                  then native
+                  else (import ./home/packages/arm-cross.nix { inherit inputs; }).${name};
+              };
               fleetHyprlandPackages =
                 let
                   upstream = inputs.hyprland.packages.${system};
@@ -107,50 +119,21 @@
                     patches = (old.patches or [ ]) ++ lib.optional final.stdenv.hostPlatform.isAarch64
                       ./home/features/desktop/hyprland/portable-layer-render.patch;
                   });
-                in upstream // { hyprland = final.buildCache.cmake patched; };
+                in upstream // { hyprland = final.fleetBuilds.select "hyprland" (final.buildCache.cmake patched); };
               handy = (import inputs.nixpkgs-handy {
                 inherit system;
                 config.allowUnfree = true;
               }).handy;
               strata =
                 let
-                  source = inputs.strata-source;
-                  manifest = builtins.fromTOML (builtins.readFile "${source}/Cargo.toml");
                   strataPkgs = inputs.strata.inputs.nixpkgs.legacyPackages.${system};
                 in
-                final.buildCache.rust (inputs.strata.packages.${system}.default.overrideAttrs (oldAttrs: {
-                  version = manifest.package.version;
-                  src = source;
-                  patches = (oldAttrs.patches or [ ]) ++ [
-                    ./home/features/desktop/strata/finder-toolbar.patch
-                    ./home/features/desktop/strata/wallpaper-tint.patch
-                    ./home/features/desktop/strata/desktop-affinity.patch
-                  ];
-                  cargoDeps = strataPkgs.rustPlatform.importCargoLock {
-                    lockFile = "${source}/Cargo.lock";
-                  };
-                  postPatch = ''
-                    cp ${./home/features/desktop/strata/wallpaper-tint.rs} src/ui/wallpaper_tint.rs
-                    substituteInPlace src/finder.css src/ui/compositor_glass.rs \
-                      --replace-fail '@finder_content' 'var(--finder-content, @finder_content)'
-                    substituteInPlace src/finder.css \
-                      --replace-fail 'background-color: #303030;' 'background-color: var(--finder-footer, #303030);'
-                  '';
-                  STRATA_BUILD_COMMIT = source.rev;
-                  STRATA_UPDATER = "disabled";
-                  STRATA_TRUSTED_COMMAND_PATH = strataPkgs.lib.makeBinPath [
-                    strataPkgs.bubblewrap
-                    strataPkgs.ffmpeg
-                    strataPkgs.ffmpegthumbnailer
-                    strataPkgs.imagemagick
-                    strataPkgs.libraw
-                    strataPkgs.squashfsTools
-                    strataPkgs.util-linux
-                    strataPkgs.coreutils
-                    strataPkgs.fontconfig
-                    strataPkgs.xdg-utils
-                  ];
-                }));
+                final.fleetBuilds.select "strata" (import ./home/features/desktop/strata/package.nix {
+                  pkgs = final;
+                  inherit inputs;
+                  upstream = inputs.strata.packages.${system}.default;
+                  dependencyPkgs = strataPkgs;
+                });
               obsidian = (import inputs.nixpkgs-obsidian {
                 inherit system;
                 config.allowUnfree = true;
@@ -290,27 +273,11 @@
           }
           // lib.optionalAttrs (system == "x86_64-linux") {
             install-iso = installerIso;
-            # Cross builds have different dependency closures from native ARM.
-            # Validate these explicitly on Omega before promoting a package
-            # from the cached-QEMU fallback used by the Mac configuration.
-            arm-cross-chromium =
-              let
-                cross = import nixpkgs {
-                  localSystem = system;
-                  crossSystem = "aarch64-unknown-linux-gnu";
-                  config.allowUnfree = true;
-                };
-              in import ./home/features/applications/chromium/package.nix {
-                pkgs = cross // { buildCache = import ./home/packages/build-cache.nix { pkgs = cross; }; };
-              };
-            arm-cross-tmux =
-              let
-                cross = import nixpkgs {
-                  localSystem = system;
-                  crossSystem = "aarch64-unknown-linux-gnu";
-                };
-              in import ./home/features/terminal/tmux/package.nix { pkgs = cross; };
           }
+          // lib.optionalAttrs (system == "x86_64-linux") (
+            lib.mapAttrs' (name: value: lib.nameValuePair "arm-cross-${name}" value)
+              (import ./home/packages/arm-cross.nix { inherit inputs; })
+          )
         );
 
         apps = lib.genAttrs systems (system: {
@@ -353,6 +320,24 @@
               name = "role-catalogs";
               text = builtins.toJSON (lib.mapAttrs (name: _: self.roleCatalogs.${name}) hostsFor);
             };
+          }
+          // lib.optionalAttrs (system == "x86_64-linux") {
+            arm-cross-routing =
+              let
+                cross = import ./home/packages/arm-cross.nix { inherit inputs; };
+                platforms = lib.mapAttrs (_: package:
+                  let compilerPackage = package.browser or package;
+                  in {
+                    build = compilerPackage.stdenv.buildPlatform.system;
+                    host = compilerPackage.stdenv.hostPlatform.system;
+                    features = compilerPackage.requiredSystemFeatures or [ ];
+                    drv = compilerPackage.drvPath;
+                  }) cross;
+              in
+              assert lib.all (p: p.build == "x86_64-linux" && p.host == "aarch64-linux" && builtins.elem "fleet-compile" p.features) (builtins.attrValues platforms);
+              # This is an evaluation gate, not another request to build the
+              # entire cross closure. The paths are diagnostic metadata only.
+              pkgs.writeText "arm-cross-routing.json" (builtins.unsafeDiscardStringContext (builtins.toJSON platforms));
           }
         );
       };

@@ -1,6 +1,5 @@
-{ opencode, system ? "x86_64-linux" }:
+{ opencode, system ? "x86_64-linux", pkgs ? opencode.inputs.nixpkgs.legacyPackages.${system} }:
 let
-  pkgs = opencode.inputs.nixpkgs.legacyPackages.${system};
   dependencies = pkgs.callPackage "${opencode}/nix/node_modules.nix" ({
     rev = "dc2ffcf";
   } // pkgs.lib.optionalAttrs (builtins.hasAttr system dependencyHashes) {

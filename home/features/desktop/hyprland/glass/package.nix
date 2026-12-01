@@ -1,5 +1,9 @@
 { pkgs, hyprland }:
 
+let
+  testRunner = pkgs.lib.optionalString (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform)
+    "${pkgs.stdenv.hostPlatform.emulator pkgs.buildPackages} ";
+in
 pkgs.hyprlandPlugins.mkHyprlandPlugin {
   pluginName = "hyprglass";
   version = "0.10.3-dock-ink";
@@ -48,9 +52,9 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
     $CC -Wall -Wextra -I./src -I./src/item-helper \
       ${./toolbar-protocol-test.c} ./src/item-helper/hyprglass-item-v1-protocol.c \
       $(pkg-config --cflags --libs wayland-server) -o toolbar-protocol-test
-    ./toolbar-protocol-test
+    ${testRunner}./toolbar-protocol-test
     $CXX -std=c++23 -Wall -Wextra -I./src ${./test-desktop-affinity.cpp} -o desktop-affinity-test
-    ./desktop-affinity-test
+    ${testRunner}./desktop-affinity-test
     runHook postCheck
   '';
   installPhase = ''

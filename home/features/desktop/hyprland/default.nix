@@ -14,8 +14,8 @@ let
   # the compositor or screen sharing and file pickers misbehave.
   hyprlandPackages = pkgs.fleetHyprlandPackages;
   hyprland = hyprlandPackages.hyprland;
-  glassPackage = pkgs.buildCache.make (pkgs.callPackage ./glass/package.nix { inherit hyprland; });
-  bordersPackage = pkgs.buildCache.cmake (pkgs.callPackage ./borders.nix { inherit hyprland; });
+  glassPackage = pkgs.fleetBuilds.select "hyprglass" (pkgs.buildCache.make (pkgs.callPackage ./glass/package.nix { inherit hyprland; }));
+  bordersPackage = pkgs.fleetBuilds.select "borders" (pkgs.buildCache.cmake (pkgs.callPackage ./borders.nix { inherit hyprland; }));
 
   homeRoot = "${repoRoot}/home";
   configDir = "${homeRoot}/features/desktop/hyprland/config";

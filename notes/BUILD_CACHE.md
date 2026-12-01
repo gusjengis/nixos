@@ -20,12 +20,30 @@ packages retain normal substitution/local fallback. Omega's ARM builder has the
 same feature as a **mandatory** feature: untagged ARM work cannot accidentally
 enter QEMU. The Mac is explicitly allowed to use this remote ARM builder.
 
-Currently selected ARM desktop builds use native ARM derivations under QEMU,
-retaining public ARM binary-cache coverage for dependencies. Cross compilation
-is not an automatic Nix fallback. Trial targets `.#arm-cross-tmux` and
-`.#arm-cross-chromium` execute x86 compilers producing ARM binaries; promote each
-only after a successful build and runtime check. The first Chromium cross dry
-run required 486 derivations, including uncached cross dependencies.
+Customized ARM programs are **cross-first**, using x86 compilers on Omega.
+`pkgs.fleetBuilds.select` applies this consistently to Chromium, Hyprland and
+plugins, hyprpicker, Strata, Vicinae, FreeRDP, tmux, rjmatrix, wallpaperctl and
+OpenCode V1/V2. `home/packages/arm-cross.nix` uses each project's pinned dependency
+set and shares the production patch constructors. Other packages retain native
+ARM binary-cache coverage.
+
+`home/packages/arm-fallbacks.nix` is the only opt-in to QEMU compilation. Each
+entry requires nonempty `reason` and `evidence` fields documenting a reproduced
+cross-build blocker and attempted remediation. A pending/failed cross build
+does **not** automatically fall back. The initial fallback table is empty.
+Keep a working activated generation until replacements build and pass native
+Mac runtime checks; evaluating a target is not proof it builds or runs.
+
+Every customized package has an `.#arm-cross-NAME` target. Build the suite with
+`--keep-going --max-jobs 0` so independent failures are visible and compilation
+stays on Omega. The first Chromium cross closure required 486 derivations; the
+initial full suite required about 1,454. Cross dependencies have different
+store paths from native ARM packages and may need a substantial one-time build.
+Hyprglass may use QEMU to run its small ARM test executables, but its compilers
+remain x86; this is not QEMU compilation.
+
+The previous native-ARM/QEMU configuration remains recoverable from `7cc05c63`;
+rolling back build selection must not change custom patches or runtime config.
 
 ## Persistent storage
 
@@ -57,6 +75,8 @@ nix build -L .#checks.x86_64-linux.compiler-cache
 nix build -L .#checks.aarch64-linux.compiler-cache
 nix build -L .#checks.x86_64-linux.compiler-cache-make
 nix build -L .#checks.aarch64-linux.compiler-cache-make
+nix build .#checks.x86_64-linux.arm-cross-routing
+nix build -L --keep-going --max-jobs 0 .#arm-cross-chromium .#arm-cross-tmux
 ```
 
 Both probes require Omega and assert real C/C++ and Rust cache hits inside a

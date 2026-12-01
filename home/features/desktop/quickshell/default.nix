@@ -10,7 +10,7 @@ let
   # hyprctl has to come from the same fork as the running compositor: its
   # `dispatch` takes Lua, which the nixpkgs build does not speak.
   hyprlandPackages = pkgs.fleetHyprlandPackages;
-  hyprpickerPackage = pkgs.buildCache.cmake inputs.hyprpicker.packages.${pkgs.stdenv.hostPlatform.system}.hyprpicker;
+  hyprpickerPackage = pkgs.fleetBuilds.select "hyprpicker" (pkgs.buildCache.cmake inputs.hyprpicker.packages.${pkgs.stdenv.hostPlatform.system}.hyprpicker);
   configRoot = "${repoRoot}/home/features/desktop/quickshell/config";
   desktopFiles = pkgs.writeShellApplication {
     name = "context-desktop-files";
@@ -34,32 +34,9 @@ let
   # Palette lookup here is cache-only (reads metadata.json); matugen itself is
   # only ever invoked by generate-palettes.py, which now lives in the
   # Wallpapers repo and is run by its scheduled GitHub Actions job.
-  wallpaperctl = pkgs.buildCache.rust (pkgs.rustPlatform.buildRustPackage {
-    pname = "wallpaperctl";
-    version = "0.1.0";
-    src = lib.fileset.toSource {
-      root = ./../wallpaper;
-      fileset = lib.fileset.unions [
-        ./../wallpaper/Cargo.toml
-        ./../wallpaper/Cargo.lock
-        ./../wallpaper/src
-      ];
-    };
-    cargoLock.lockFile = ./../wallpaper/Cargo.lock;
-    nativeBuildInputs = [ pkgs.makeWrapper ];
-    postFixup = ''
-      wrapProgram $out/bin/wallpaperctl \
-        --prefix PATH : ${
-          lib.makeBinPath [
-            hyprlandPackages.hyprland
-            pkgs.hyprpaper
-            # Samples the pixels behind the bar so it can react to wallpaper
-            # brightness; see sample_bar_luminance in src/main.rs.
-            pkgs.imagemagick
-          ]
-        } \
-        --set-default WALLPAPER_FALLBACK_LOCATION ${sunFallbackLocation}
-    '';
+  wallpaperctl = pkgs.fleetBuilds.select "wallpaperctl" (import ../wallpaper/package.nix {
+    inherit pkgs sunFallbackLocation;
+    hyprland = hyprlandPackages.hyprland;
   });
   # Publishes curation.json and collects whatever the scheduled fetcher pushed.
   # Shared by the picker's Ctrl+D and the hourly timer below, which is why the

@@ -8,10 +8,7 @@
 
 let
   cfg = config.windowsVm;
-  # Nixpkgs leaves the MS-RDPECAM client disabled by default.
-  rdpClient = pkgs.buildCache.cmake (pkgs.freerdp.overrideAttrs (old: {
-    cmakeFlags = (old.cmakeFlags or [ ]) ++ [ "-DCHANNEL_RDPECAM_CLIENT=ON" ];
-  }));
+  rdpClient = pkgs.fleetBuilds.select "freerdp" (import ./package.nix { inherit pkgs; });
   windowsIcon = pkgs.runCommand "windows-logo.png" { nativeBuildInputs = [ pkgs.imagemagick ]; } ''
     magick ${./windows-logo.webp} -resize 256x256 $out
   '';

@@ -4,7 +4,7 @@ let
   root = "${repoRoot}/home/features/agents/opencode";
   system = pkgs.stdenv.hostPlatform.system;
   upstreamPkgs = inputs.opencode-v2.inputs.nixpkgs.legacyPackages.${system};
-  native = import ./package.nix { opencode = inputs.opencode-v2; inherit system; };
+  native = pkgs.fleetBuilds.select "opencode" (import ./package.nix { opencode = inputs.opencode-v2; inherit system; });
   auth = import ./claude-auth.nix { pkgs = upstreamPkgs; };
   notify = import ./session-notify.nix { pkgs = upstreamPkgs; };
   policy = import ./policy-compat.nix { pkgs = upstreamPkgs; legacy = "${sessionPolicy}/guard.js"; };

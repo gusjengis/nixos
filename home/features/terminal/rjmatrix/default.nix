@@ -6,12 +6,7 @@
   ...
 }:
 let
-  rjmatrix = pkgs.buildCache.rust (pkgs.rustPlatform.buildRustPackage {
-    pname = "rjmatrix";
-    version = "1.0.7";
-    src = inputs.rmatrix.outPath;
-    cargoLock.lockFile = "${inputs.rmatrix.outPath}/Cargo.lock";
-  });
+  rjmatrix = pkgs.fleetBuilds.select "rjmatrix" (import ./package.nix { inherit pkgs inputs; });
 in
 {
   config = lib.mkIf config.desktopEnv.enable {

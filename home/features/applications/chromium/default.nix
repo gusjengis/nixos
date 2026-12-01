@@ -6,7 +6,7 @@
 }:
 
 let
-  chromiumPkg = import ./package.nix { inherit pkgs; };
+  chromiumPkg = pkgs.fleetBuilds.select "chromium" (import ./package.nix { inherit pkgs; });
   menlo = builtins.path { path = ./fonts/Menlo.ttc; name = "Menlo.ttc"; };
 in
 {
