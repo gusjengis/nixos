@@ -5,6 +5,13 @@ It preserves their compiler and runtime dependencies. Chromium's GN wrapper is
 applied to the browser derivation, not the outer launcher. Hyprland consumers
 share `pkgs.fleetHyprlandPackages` so wrappers do not pull a second uncached fork.
 
+Chromium's `cc_wrapper` enters `mkChromiumDerivation` through its GN attribute
+set. Changing `overrideAttrs.gnFlags` is insufficient: nixpkgs has already
+embedded the original value into `configurePhase`. A post-configure gate checks
+both `args.gn` and actual Ninja compiler rules before any long compilation.
+Make compiler assignments use `makeFlagsArray`; string flags split compiler
+commands containing spaces into unintended Make targets.
+
 ## Routing
 
 Selected derivations require `fleet-compile`, advertised only by Omega. If Omega
@@ -48,10 +55,14 @@ On a configured fleet client:
 ```sh
 nix build -L .#checks.x86_64-linux.compiler-cache
 nix build -L .#checks.aarch64-linux.compiler-cache
+nix build -L .#checks.x86_64-linux.compiler-cache-make
+nix build -L .#checks.aarch64-linux.compiler-cache-make
 ```
 
 Both probes require Omega and assert real C/C++ and Rust cache hits inside a
 Nix sandbox. A second derivation/build should also reuse persisted entries.
+The Make probes run the standard build/install phases, require generated
+headers and C/C++ objects, then force recompilation and assert both cache hits.
 For realistic performance, measure a small source patch rebuild: an ordinary
 second `nix build` merely reuses the finished store output and does not exercise
 compiler caching. Full links, unpacking, generators and tests still run.

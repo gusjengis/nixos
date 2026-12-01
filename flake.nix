@@ -337,6 +337,7 @@
             # Builds the installer, which also runs its tests.
             installer = installerFor system;
             compiler-cache = pkgs.callPackage ./home/packages/build-cache-check.nix { };
+            compiler-cache-make = pkgs.callPackage ./home/packages/build-cache-make-check.nix { };
 
             installer-lint = pkgs.runCommand "installer-lint" { nativeBuildInputs = [ pkgs.ruff ]; } ''
               cd ${./system/install/installer}

@@ -11,7 +11,15 @@ pkgs.chromium.override {
   enableWideVine = true;
   newScope = scope: pkgs.newScope (scope // {
     mkChromiumDerivation = build:
-      pkgs.buildCache.chromium ((scope.mkChromiumDerivation build).overrideAttrs (old: {
+      pkgs.buildCache.chromium ((scope.mkChromiumDerivation (base:
+        let attrs = if builtins.isFunction build then build base else build;
+        in attrs // {
+          # common.nix embeds GN flags in configurePhase before mkDerivation;
+          # overrideAttrs.gnFlags cannot change those already-rendered commands.
+          gnFlags = (attrs.gnFlags or { }) // {
+            cc_wrapper = "${pkgs.buildPackages.ccache}/bin/ccache";
+          };
+        })).overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
           (sourceFile "macos-theme.patch")
           (sourceFile "quickshell-menu.patch")

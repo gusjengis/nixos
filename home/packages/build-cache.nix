@@ -65,16 +65,20 @@ let
         preBuild = (old.preBuild or "") + ''
           export CC="${pkgs.buildPackages.ccache}/bin/ccache $CC"
           export CXX="${pkgs.buildPackages.ccache}/bin/ccache $CXX"
+          # String makeFlags is split by stdenv: a compiler command containing
+          # spaces becomes separate Make targets and skips the default target.
+          # Shell arrays preserve each complete variable assignment.
+          makeFlagsArray+=("CC=$CC" "CXX=$CXX")
         '';
-        makeFlags = (old.makeFlags or [ ]) ++ [
-          "CC=${pkgs.buildPackages.ccache}/bin/ccache ${drv.stdenv.cc}/bin/${drv.stdenv.cc.targetPrefix}cc"
-          "CXX=${pkgs.buildPackages.ccache}/bin/ccache ${drv.stdenv.cc}/bin/${drv.stdenv.cc.targetPrefix}c++"
-        ];
       }
       // lib.optionalAttrs (kind == "chromium") {
-        # gnFlags is already serialized by nixpkgs. The launcher derivation is
-        # deliberately left untouched; this wraps the actual browser compilation.
-        gnFlags = old.gnFlags + " cc_wrapper=\"${pkgs.buildPackages.ccache}/bin/ccache\"";
+        # GN flags must enter mkChromiumDerivation, not overrideAttrs: nixpkgs
+        # has already embedded them into configurePhase. Fail before the long
+        # build if either the flag or actual generated compiler wrapper is lost.
+        postConfigure = (old.postConfigure or "") + ''
+          grep -F '${pkgs.buildPackages.ccache}/bin/ccache' out/Release/args.gn
+          grep -F '${pkgs.buildPackages.ccache}/bin/ccache' out/Release/toolchain.ninja
+        '';
       }
     );
 in
