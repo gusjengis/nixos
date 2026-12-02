@@ -75,6 +75,15 @@ in
       };
     };
   }).overrideAttrs (old: {
+    # The ARM dependency tree supplies modules embedded in the target binary,
+    # but Vite/Rollup and other build tools execute on x86. Merge missing host
+    # packages and links without replacing any target modules. Reuse the
+    # upstream native fixed-output tree instead of changing its locked hash.
+    postConfigure = (old.postConfigure or "") + ''
+      chmod -R u+w node_modules packages/*/node_modules
+      cp -R --update=none ${inputs.opencode.packages.x86_64-linux.default.node_modules}/. .
+      patchShebangs node_modules packages/*/node_modules
+    '';
     postPatch = old.postPatch + ''
       substituteInPlace packages/opencode/script/build.ts \
         --replace-fail 'item.arch !== process.arch' 'item.arch !== "arm64"' \
