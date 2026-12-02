@@ -31,6 +31,81 @@ let
   strataPkgs = mkCross inputs.strata.inputs.nixpkgs [ ];
   vicinaePkgs = mkCross inputs.vicinae.inputs.nixpkgs [
     inputs.vicinae.inputs.numen.overlays.default
+    (final: prev:
+    let
+      build = final.buildPackages;
+      # Upstream's nested native build inherits the ARM compiler environment.
+      # Build only its small generator with an explicit native stdenv instead.
+      highlightingIndexer = build.stdenv.mkDerivation {
+        pname = "katehighlightingindexer";
+        inherit (prev.kdePackages.syntax-highlighting) version src;
+        nativeBuildInputs = [
+          build.cmake
+          build.ninja
+          build.perl
+          build.kdePackages.extra-cmake-modules
+          build.qt6.qttools
+        ];
+        buildInputs = [ build.qt6.qtbase ];
+        cmakeFlags = [ "-DKSYNTAXHIGHLIGHTING_USE_GUI=OFF" "-DBUILD_TESTING=OFF" ];
+        dontWrapQtApps = true;
+        buildPhase = ''
+          runHook preBuild
+          cmake --build . --target katehighlightingindexer --parallel "$NIX_BUILD_CORES"
+          runHook postBuild
+        '';
+        installPhase = ''
+          runHook preInstall
+          install -Dm755 bin/katehighlightingindexer "$out/bin/katehighlightingindexer"
+          runHook postInstall
+        '';
+        requiredSystemFeatures = [ "fleet-compile" ];
+      };
+    in {
+      qt6 = if final.stdenv.buildPlatform.canExecute final.stdenv.hostPlatform
+      then prev.qt6
+      else prev.qt6.overrideScope (_: qtPrev: {
+        qtdeclarative = final.buildCache.cmake (qtPrev.qtdeclarative.overrideAttrs (old: {
+          # nixpkgs points this at Qt6ShaderTools, not Qt6ShaderToolsTools.
+          # Qt then silently omits Quick because native qsb cannot be found.
+          cmakeFlags = builtins.filter
+            (flag: !final.lib.hasPrefix "-DQt6ShaderToolsTools_DIR=" flag)
+            (old.cmakeFlags or [ ]) ++ [
+              "-DQt6ShaderToolsTools_DIR=${build.qt6.qtshadertools}/lib/cmake/Qt6ShaderToolsTools"
+              "-DQt6QuickTools_DIR=${build.qt6.qtdeclarative}/lib/cmake/Qt6QuickTools"
+              "-DFEATURE_quick=ON"
+            ];
+        }));
+      });
+      kdePackages = prev.kdePackages.overrideScope (_: kdePrev: {
+        qtkeychain = kdePrev.qtkeychain.overrideAttrs (old: {
+          # Translation generators execute on the build platform, not ARM.
+          cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+            "-DQt6LinguistTools_DIR=${final.buildPackages.qt6.qttools}/lib/cmake/Qt6LinguistTools"
+          ];
+        });
+        syntax-highlighting = (kdePrev.syntax-highlighting.override {
+          # Tools and their CMake configs live in out. The native dev output
+          # propagates x86 Qt libraries and collides with the ARM Qt setup.
+          # Keep the mismatch guard; expose only the host tool output.
+          qttools = final.buildPackages.qt6.qttools.out;
+        }).overrideAttrs (old: {
+          cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+            "-DQt6QmlTools_DIR=${final.buildPackages.qt6.qtdeclarative}/lib/cmake/Qt6QmlTools"
+            "-DQt6QuickTools_DIR=${final.buildPackages.qt6.qtdeclarative}/lib/cmake/Qt6QuickTools"
+            "-DKATEHIGHLIGHTINGINDEXER_EXECUTABLE=${highlightingIndexer}/bin/katehighlightingindexer"
+          ];
+        });
+        layer-shell-qt = kdePrev.layer-shell-qt.overrideAttrs (old: {
+          # Qt's ARM Qml package requires native code generators at configure
+          # time; QT_HOST_PATH points only at qtbase, not qtdeclarative.
+          cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+            "-DQt6QmlTools_DIR=${final.buildPackages.qt6.qtdeclarative}/lib/cmake/Qt6QmlTools"
+            "-DQt6QuickTools_DIR=${final.buildPackages.qt6.qtdeclarative}/lib/cmake/Qt6QuickTools"
+          ];
+        });
+      });
+    })
   ];
   opencodePkgs = mkCross inputs.opencode-v2.inputs.nixpkgs [ ];
   legacyPkgs = mkCross inputs.opencode.inputs.nixpkgs [ ];
@@ -39,9 +114,27 @@ let
     import ../features/desktop/vicinae/package.nix {
       pkgs = vicinaePkgs;
       inherit remoteOnly;
-      upstream = vicinaePkgs.callPackage "${inputs.vicinae}/nix/vicinae.nix" {
-        numen = vicinaePkgs.numen.override { withRepl = false; };
-      };
+      upstream = (vicinaePkgs.callPackage "${inputs.vicinae}/nix/vicinae.nix" {
+        numen = vicinaePkgs.numen.override {
+          withRepl = false;
+          # stdenv skips cross checks and their nativeCheckInputs, but numen
+          # computes BUILD_TESTS from this argument before that adjustment.
+          # Keep CMake consistent; do not require host Catch2 for an ARM lib.
+          doCheck = false;
+        };
+      }).overrideAttrs (old: {
+        nativeBuildInputs = map (input:
+          if (input.pname or "") == "qttools"
+          then vicinaePkgs.buildPackages.qt6.qttools.out
+          else input
+        ) old.nativeBuildInputs;
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+          "-DQt6QmlTools_DIR=${vicinaePkgs.buildPackages.qt6.qtdeclarative}/lib/cmake/Qt6QmlTools"
+          "-DQt6QuickTools_DIR=${vicinaePkgs.buildPackages.qt6.qtdeclarative}/lib/cmake/Qt6QuickTools"
+          "-DQt6LinguistTools_DIR=${vicinaePkgs.buildPackages.qt6.qttools}/lib/cmake/Qt6LinguistTools"
+          "-DQt6ShaderToolsTools_DIR=${vicinaePkgs.buildPackages.qt6.qtshadertools}/lib/cmake/Qt6ShaderToolsTools"
+        ];
+      });
     };
 in
 {
