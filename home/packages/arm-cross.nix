@@ -10,8 +10,41 @@ let
       crossSystem = "aarch64-unknown-linux-gnu";
       config.allowUnfree = true;
       overlays = overlays ++ [
-        (final: _: {
+        (final: prev: {
           buildCache = import ./build-cache.nix { pkgs = final; };
+          hyprpaper = if final.stdenv.buildPlatform.canExecute final.stdenv.hostPlatform
+          then prev.hyprpaper
+          else final.buildCache.cmake (prev.hyprpaper.overrideAttrs (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ final.hyprwire ];
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace CMakeLists.txt \
+                --replace-fail 'pkg_get_variable(WAYLAND_SCANNER_PKGDATA_DIR wayland-scanner pkgdatadir)' \
+                  'set(WAYLAND_SCANNER_PKGDATA_DIR "${final.buildPackages.wayland-scanner}/share/wayland")'
+            '';
+          }));
+          hyprtoolkit = if final.stdenv.buildPlatform.canExecute final.stdenv.hostPlatform
+          then prev.hyprtoolkit
+          else final.buildCache.cmake (prev.hyprtoolkit.overrideAttrs (old: {
+            postPatch = (old.postPatch or "") + ''
+              substituteInPlace CMakeLists.txt \
+                --replace-fail 'pkg_get_variable(WAYLAND_SCANNER_PKGDATA_DIR wayland-scanner pkgdatadir)' \
+                  'set(WAYLAND_SCANNER_PKGDATA_DIR "${final.buildPackages.wayland-scanner}/share/wayland")'
+            '';
+          }));
+          pythonPackagesExtensions = (prev.pythonPackagesExtensions or [ ]) ++ final.lib.optionals
+            (toString nixpkgs == toString inputs.nixpkgs) [
+            (_: pyPrev: {
+              dbus-python = if pyPrev.dbus-python.stdenv.buildPlatform.canExecute pyPrev.dbus-python.stdenv.hostPlatform
+              then pyPrev.dbus-python.overrideAttrs (old: {
+                # pygobject's preConfigure hook queries g-ir-scanner even in
+                # this native build-tool closure. Keep checks; supply the tool.
+                nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [
+                  final.buildPackages.gobject-introspection
+                ];
+              })
+              else pyPrev.dbus-python;
+            })
+          ];
         })
       ];
     };
@@ -150,7 +183,17 @@ in
   borders = hyprPkgs.buildCache.cmake (
     hyprPkgs.callPackage ../features/desktop/hyprland/borders.nix { inherit hyprland; }
   );
-  hyprpicker = pickerPkgs.buildCache.cmake pickerPkgs.hyprpicker;
+  hyprpicker = pickerPkgs.buildCache.cmake (pickerPkgs.hyprpicker.overrideAttrs (old: {
+    postPatch = (old.postPatch or "") + ''
+      substituteInPlace CMakeLists.txt \
+        --replace-fail 'hyprwayland-scanner>=0.4.0)' ')' \
+        --replace-fail 'find_package(PkgConfig REQUIRED)' \
+          'find_package(hyprwayland-scanner 0.4.0 REQUIRED)
+      find_package(PkgConfig REQUIRED)' \
+        --replace-fail 'pkg_get_variable(WAYLAND_SCANNER_DIR wayland-scanner pkgdatadir)' \
+          'set(WAYLAND_SCANNER_DIR "${pickerPkgs.buildPackages.wayland-scanner}/share/wayland")'
+    '';
+  }));
   strata = import ../features/desktop/strata/package.nix {
     pkgs = strataPkgs;
     inherit inputs;
@@ -194,6 +237,14 @@ in
       OPENCODE_TARGET = "linux-arm64";
       BUN_COMPILE_EXECUTABLE = "${inputs.opencode-v2.inputs.nixpkgs.legacyPackages.aarch64-linux.bun}/bin/bun";
     };
+    postConfigure = (old.postConfigure or "") + ''
+      chmod -R u+w node_modules packages/*/node_modules
+      cp -R --update=none ${(import ../features/agents/opencode/v2/package.nix {
+        opencode = inputs.opencode-v2;
+        system = "x86_64-linux";
+      }).node_modules}/. .
+      patchShebangs node_modules packages/*/node_modules
+    '';
     postPatch = old.postPatch + ''
       substituteInPlace packages/cli/script/build.ts \
         --replace-fail 'const release = process.env.BUN_COMPILE_RELEASE' \

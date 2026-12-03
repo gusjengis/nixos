@@ -42,6 +42,8 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
     cp ${./DesktopTintMath.hpp} src/DesktopTintMath.hpp
     cp ${./DesktopTint.inc} src/DesktopTint.inc
     cp ${./DesktopTintConfig.inc} src/DesktopTintConfig.inc
+  '' + pkgs.lib.optionalString (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
+    substituteInPlace Makefile --replace-fail 'pkg-config' '${pkgs.stdenv.cc.targetPrefix}pkg-config'
   '';
   nativeBuildInputs = [ pkgs.wayland-scanner ];
   makeFlags = [ "HYPRGLASS_VERSION=0.10.3-dock-ink" ];
@@ -51,7 +53,7 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
     runHook preCheck
     $CC -Wall -Wextra -I./src -I./src/item-helper \
       ${./toolbar-protocol-test.c} ./src/item-helper/hyprglass-item-v1-protocol.c \
-      $(pkg-config --cflags --libs wayland-server) -o toolbar-protocol-test
+      $(${pkgs.stdenv.cc.targetPrefix}pkg-config --cflags --libs wayland-server) -o toolbar-protocol-test
     ${testRunner}./toolbar-protocol-test
     $CXX -std=c++23 -Wall -Wextra -I./src ${./test-desktop-affinity.cpp} -o desktop-affinity-test
     ${testRunner}./desktop-affinity-test

@@ -18,6 +18,8 @@ pkgs.chromium.override {
           # overrideAttrs.gnFlags cannot change those already-rendered commands.
           gnFlags = (attrs.gnFlags or { }) // {
             cc_wrapper = "${pkgs.buildPackages.ccache}/bin/ccache";
+          } // pkgs.lib.optionalAttrs (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) {
+            rust_bindgen_root = "${import ./cross-bindgen.nix { inherit pkgs; }}";
           };
         })).overrideAttrs (old: {
         patches = (old.patches or [ ]) ++ [
@@ -32,6 +34,21 @@ pkgs.chromium.override {
           cp ${sourceFile "menu_runner_impl_quickshell.cc"} ui/views/controls/menu/menu_runner_impl_quickshell.cc
           cp ${sourceFile "native_chrome_color_mixer_macos_port.cc"} chrome/browser/ui/color/mac/native_chrome_color_mixer_mac.cc
           cp ${sourceFile "macos_palette.inc"} chrome/browser/ui/color/macos_palette.inc
+        '' + pkgs.lib.optionalString (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
+          # Dawn compiles and runs a Go source generator on the build host.
+          # Confine native compiler settings to that action, not the browser.
+          mv third_party/dawn/tools/generate-sources-gn.py third_party/dawn/tools/generate-sources-gn-host.py
+          cat > third_party/dawn/tools/generate-sources-gn.py <<'PY'
+          import os
+          import pathlib
+          import sys
+          env = os.environ.copy()
+          env.update(CC="${pkgs.pkgsBuildBuild.stdenv.cc}/bin/cc", CXX="${pkgs.pkgsBuildBuild.stdenv.cc}/bin/c++", CGO_ENABLED="1")
+          for key in ("NIX_CFLAGS_COMPILE", "NIX_LDFLAGS"):
+              env[key] = env.get(key + "_FOR_BUILD", "")
+          script = pathlib.Path(__file__).with_name("generate-sources-gn-host.py")
+          os.execve(sys.executable, [sys.executable, str(script), *sys.argv[1:]], env)
+          PY
         '';
         # Compile the bridge first so an API mismatch fails before the long
         # browser build, rather than near its end.
