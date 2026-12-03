@@ -30,6 +30,12 @@ Host trevornomad trevornomad.tail29bd65.ts.net
   IdentitiesOnly yes
   IdentityFile ~/.config/secrets/ssh/fleet_ed25519
 
+Host m1 m1.tail29bd65.ts.net
+  HostName m1.tail29bd65.ts.net
+  User anthony
+  IdentitiesOnly yes
+  IdentityFile ~/.config/secrets/ssh/fleet_ed25519
+
 Host macos macbook macos.tail29bd65.ts.net
   HostName macos.tail29bd65.ts.net
   User anthonygreen

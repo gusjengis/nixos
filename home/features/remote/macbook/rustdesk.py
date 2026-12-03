@@ -15,12 +15,11 @@ import tomllib
 
 import tomli_w
 
-from viewer import ROOT, SSH, setup_power
+from viewer import ROOT, SSH
 
 
 def provision_peer(ip):
-    result = subprocess.run(SSH + ["macos", "/usr/bin/python3 -"],
-                            input=(ROOT / "rustdesk-host.py").read_bytes(),
+    result = subprocess.run(SSH + ["m1", "/bin/zsh -lc macbook-rustdesk-settings"],
                             capture_output=True, timeout=360)
     if result.returncode:
         raise RuntimeError("Mac RustDesk setup failed: " + result.stderr.decode(errors="replace"))
@@ -88,11 +87,11 @@ class DisplaySession:
         helper = f'"$HOME/.local/share/macbook-remote/display-session-{digest}"'
         command = (f'umask 077; mkdir -p "$HOME/.local/share/macbook-remote"; '
                    f'test -x {helper} || /usr/bin/swiftc - -o {helper}')
-        result = subprocess.run(SSH + ["macos", command], input=source,
+        result = subprocess.run(SSH + ["m1", command], input=source,
                                 capture_output=True, timeout=120)
         if result.returncode:
             raise RuntimeError(result.stderr.decode(errors="replace"))
-        self.process = subprocess.Popen(SSH + ["macos", helper], stdin=subprocess.PIPE,
+        self.process = subprocess.Popen(SSH + ["m1", helper], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, text=True, bufsize=1)
         threading.Thread(target=self.read, daemon=True).start()
         deadline = time.monotonic() + 45
@@ -136,7 +135,7 @@ class DisplaySession:
 
 
 def main():
-    ip = socket.gethostbyname("macos.tail29bd65.ts.net")
+    ip = socket.gethostbyname("m1.tail29bd65.ts.net")
     existing = remote_window(ip)
     if existing:
         subprocess.run(["hyprctl", "dispatch",
@@ -147,9 +146,8 @@ def main():
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(signum, lambda *_: session.stopped.set())
     try:
-        setup_power()
-        session.start()
         provision_peer(ip)
+        session.start()
         if session.stopped.is_set():
             return
         # Password is seeded privately; argv and application logs contain no secret.
@@ -161,7 +159,6 @@ def main():
         settled = 0
         applied = None
         heartbeat = 0
-        monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], timeout=5))
         while not session.stopped.wait(0.25):
             now = time.monotonic()
             if now - heartbeat >= 5:
@@ -183,6 +180,7 @@ def main():
                     borderless = True
                     # The fullscreen request's dimensions precede the new tiled size.
                     continue
+                monitors = json.loads(subprocess.check_output(["hyprctl", "-j", "monitors"], timeout=5))
                 size = viewport(window, monitors)
                 if size != candidate:
                     candidate, settled = size, now

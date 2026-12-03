@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=SOLIDWORKS xDesign
+Comment=Open the SOLIDWORKS Makers design dashboard
+Exec=chromium --app=https://oi000374698-usw1-makers-ifwe.3dexperience.3ds.com/#dashboard:fae4ed3b-cebb-4146-b563-d00010bc7d60/tabId:AT2oiimA08BeixmnVmuo
+Icon=applications-engineering
+Terminal=false
+Categories=Graphics;Engineering;3DGraphics;
+Keywords=solidworks;xdesign;CAD;3DEXPERIENCE;makers;
+StartupNotify=true

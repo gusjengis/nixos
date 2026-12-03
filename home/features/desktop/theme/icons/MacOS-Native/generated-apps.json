@@ -16,6 +16,14 @@
     "artwork": "app-sources/8ae07b7d8aacf99ad428d0bd3b499c541389402a7c1d2894395d2f216da69696.png"
   },
   {
+    "name": "SOLIDWORKS xDesign",
+    "icon": "applications-engineering",
+    "desktop": "/home/gusjengis/.local/share/applications/webapp-solidworks.desktop",
+    "source": "/home/gusjengis/.nix-profile/share/icons/Papirus/128x128/apps/applications-engineering.svg",
+    "fingerprint": "6c332ef658e86d06ea4971e050509331121d69999edb06dc5cdc686b255c43bb",
+    "artwork": "app-sources/dcbfa6704da4a907af07348b0004d12637abd486f8fe2b491882acae1111e237.png"
+  },
+  {
     "name": "Mario Kart Wii",
     "icon": "applications-games",
     "desktop": "/home/gusjengis/.local/share/applications/mario-kart-wii.desktop",
