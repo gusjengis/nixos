@@ -89,6 +89,7 @@ QtObject {
         return (contextCatalog.contexts || []).some(context => context.id === id)
             ? contextCommand("open", ["open", id, "--background"]) : run("switch", [luaString(id)]);
     }
+    function moveWindow(id, address) { return contextCommand("move-window", ["move-window", id, address]); }
     function closeSession(id) {
         if (!available || busy)
             return false;

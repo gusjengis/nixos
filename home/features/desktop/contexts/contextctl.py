@@ -567,15 +567,38 @@ def open_context(identifier, background=False):
     item = check_directory(item)
     with mutation_lock():
         item, runtime_id, created = prepare_open(identifier, item)
+    finish_open(item, runtime_id, created, background)
+
+
+def finish_open(item, runtime_id, created, background):
     import persistence
     # Lifecycle bookkeeping uses only the short publication lock. Application
     # startup must never run while holding the global catalog/launcher lock.
     persistence.set_lifecycle(item, "open")
     if created:
         if background:
-            spawn([sys.executable, "-B", str(Path(__file__).absolute()), "restore-runtime", identifier, runtime_id])
+            spawn([sys.executable, "-B", str(Path(__file__).absolute()), "restore-runtime", item["id"], runtime_id])
         else:
-            restore_context(identifier, runtime_id)
+            restore_context(item["id"], runtime_id)
+
+
+def move_window(identifier, address):
+    if not re.fullmatch(r"0x[0-9a-fA-F]+", address):
+        raise ContextError("Invalid window address")
+    if not any(client.get("address") == address for client in clients()):
+        raise ContextError("Window no longer exists")
+    item = selected_context(identifier)
+    if item is None:
+        raise ContextError(f"Unknown context: {identifier}")
+    item = check_directory(item)
+    with mutation_lock():
+        item, runtime_id, created = prepare_open(identifier, item)
+    # Restorers apply saved views/focus. Transfer last so they cannot undo follow.
+    # Application startup must not hold the global mutation lock.
+    finish_open(item, runtime_id, created, background=False)
+    with mutation_lock():
+        evaluate("require('sessions').move_window_to_session("
+                 + lua_string(runtime_id) + "," + lua_string("address:" + address) + ")")
 
 
 def restore_context(identifier, runtime_id):
@@ -933,6 +956,9 @@ def main(argv=None):
     command = commands.add_parser("restore-runtime", help=argparse.SUPPRESS)
     command.add_argument("id")
     command.add_argument("runtime")
+    command = commands.add_parser("move-window")
+    command.add_argument("id")
+    command.add_argument("address")
     command = commands.add_parser("rename")
     command.add_argument("id")
     command.add_argument("name")
@@ -1011,6 +1037,10 @@ def main(argv=None):
             return 0
         if args.command == "open":
             open_context(args.id, background=args.background)
+            print("ok")
+            return 0
+        if args.command == "move-window":
+            move_window(args.id, args.address)
             print("ok")
             return 0
         if args.command == "restore-runtime":

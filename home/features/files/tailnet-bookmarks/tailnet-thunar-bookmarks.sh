@@ -171,6 +171,8 @@ refresh_once_unlocked() {
 
   printf '%s\n' \
     'file:///data data' \
+    'file:///gdrive Google Drive' \
+    'file:///onedrive OneDrive' \
     'file:///data/Supernote Supernote' \
     > "$new_managed"
 

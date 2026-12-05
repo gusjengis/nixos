@@ -889,6 +889,34 @@ assert(sessions.home() == home and sessions.state().active == home, "Home switch
 assert(not pcall(sessions.rename, home, "Other"), "root cannot be renamed through runtime-only API")
 sessions.close(same_name)
 
+-- Move captured window, not current focus; retain logical slot/output and pins.
+local move_source = sessions.create("Move source")
+sessions.select_workspace(7, "HDMI-A-1")
+local moved = { address = "0x123", workspace = right.active_workspace }
+windows["address:0x123"] = moved
+moved.workspace.windows = moved.workspace.windows + 1
+local move_target = sessions.create("Move target")
+sessions.move_window_to_session(move_target, "address:0x123")
+assert(sessions.state().active == move_target and focused_window == "address:0x123", "follow exact captured window")
+assert(moved.workspace == right.active_workspace, "move stays on originating monitor")
+assert(find_session(move_target).slots["HDMI-A-1"] == 7, "preserve workspace slot")
+assert(find_session(move_source).window_count == 0, "source relinquishes moved window")
+assert(not pcall(sessions.move_window_to_session, move_target, "address:gone"), "closed selection fails safely")
+hl.dispatch(hl.dsp.window.pin({window = "address:0x123", action = "enable"}))
+sessions.move_window_to_session(move_source, "address:0x123")
+assert(moved.pinned and find_session(move_source).window_count == 1, "pin transfers ownership")
+sessions.switch(move_target)
+assert(not moved.pinned, "transferred pin hides outside destination")
+sessions.switch(move_source)
+assert(moved.pinned, "transferred pin returns in destination")
+sessions.move_window_to_session(move_source, "address:0x123")
+assert(moved.pinned, "same-context transfer retains pin")
+local special_window = { address = "0x124", workspace = resolve(sessions.special_name("terminal"), right) }
+windows["address:0x124"] = special_window
+special_window.workspace.windows = special_window.workspace.windows + 1
+sessions.move_window_to_session(move_target, "address:0x124")
+assert(special_window.workspace == right.active_special_workspace, "special workspace role follows to destination")
+
 -- Upgrade the old bootstrap in place; its existing workspace addresses survive.
 emit("config.unload")
 local legacy = assert(io.open(base .. ".lua", "w"))

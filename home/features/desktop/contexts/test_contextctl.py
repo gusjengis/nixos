@@ -53,6 +53,40 @@ class ContextTests(unittest.TestCase):
         self.run.assert_not_called()
         self.spawn.assert_not_called()
 
+    def test_move_window_uses_captured_address_after_restore(self):
+        item = self.mapped()
+        for created in (False, True):
+            with self.subTest(created=created), \
+                    patch.object(ctl, "clients", return_value=[{"address": "0xabc"}]), \
+                    patch.object(ctl, "prepare_open", return_value=(item, "s2", created)), \
+                    patch.object(ctl, "evaluate") as evaluate, \
+                    patch.object(ctl, "finish_open") as finish:
+                finish.side_effect = lambda *args, **kwargs: evaluate.assert_not_called()
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(ctl.main(["move-window", item["id"], "0xabc"]), 0)
+                evaluate.assert_called_once_with("require('sessions').move_window_to_session("
+                                                + ctl.lua_string("s2") + ","
+                                                + ctl.lua_string("address:0xabc") + ")")
+                finish.assert_called_once_with(item, "s2", created, background=False)
+
+    def test_move_missing_window_never_opens_destination(self):
+        for address in ("0xabc", "address:0xabc", "0x1;bad"):
+            with patch.object(ctl, "clients", return_value=[]), \
+                    patch.object(ctl, "prepare_open") as prepare, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ctl.main(["move-window", "missing", address]), 1)
+                prepare.assert_not_called()
+
+    def test_move_failure_still_restores_newly_opened_destination(self):
+        item = self.mapped()
+        with patch.object(ctl, "clients", return_value=[{"address": "0xabc"}]), \
+                patch.object(ctl, "prepare_open", return_value=(item, "s2", True)), \
+                patch.object(ctl, "evaluate", side_effect=ctl.ContextError("Window no longer exists")), \
+                patch.object(ctl, "finish_open") as finish, \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ctl.main(["move-window", item["id"], "0xabc"]), 1)
+            finish.assert_called_once_with(item, "s2", True, background=False)
+
     def test_invalid_names(self):
         for name in ("", "/absolute", "a/../b", ".hidden", "a/.context", "a//b", "a/", "a\nb", " a"):
             with self.subTest(name=name), self.assertRaises(ctl.ContextError):

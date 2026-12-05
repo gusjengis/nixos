@@ -446,6 +446,36 @@ function M.move_window(slot, output_name)
 	hl.dispatch(hl.dsp.window.move({ workspace = selector(regular(session(state.active), output.name, slot)) }))
 end
 
+-- Address is captured before the picker takes focus; never move the new focus.
+function M.move_window_to_session(id, window_address)
+	local target = session(id)
+	assert(not target.closing, "Destination context is closing")
+	capture_pins()
+	local window = assert(hl.get_window(window_address), "Window no longer exists")
+	local key = "address:" .. window.address
+	local pin = state.pins[key]
+	local source, output_name, slot, role = owner(pin and pin.workspace or address(window.workspace))
+	assert(source and not source.closing, "Window must belong to an open context")
+	local output = monitor(output_name or (window.monitor and window.monitor.name))
+	local destination = role and special(target, role) or regular(target, output.name, slot)
+	-- Explicitly transfer pin ownership before switching can migrate native pins.
+	if window.pinned then park_pin(key, pin) end
+	local result = hl.dispatch(hl.dsp.window.move({ window = key, workspace = selector(destination), follow = false }))
+	assert(result.ok, result.error)
+	if pin then pin.workspace = destination end
+	if slot then target.slots[output.name] = slot end
+	M.switch(id)
+	if role then M.show_special(role, output.name) else M.select_workspace(slot, output.name) end
+	if pin and pin.suspended then
+		pin_window(key, "enable")
+		pin.suspended = nil
+	end
+	result = hl.dispatch(hl.dsp.focus({ window = key }))
+	assert(result.ok, result.error)
+	remember()
+	publish()
+end
+
 function M.cycle(offset)
 	local output = monitor()
 	local item = session(state.active)

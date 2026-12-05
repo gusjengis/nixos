@@ -34,6 +34,7 @@
     ./software/office_network_drives.nix
     ./software/vms.nix
     ./software/data_drive_client.nix
+    ./software/cloud-drives.nix
     ./users.nix
   ];
 

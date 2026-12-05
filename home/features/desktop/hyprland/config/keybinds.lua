@@ -24,6 +24,12 @@ bind("SUPER + B", hl.dsp.exec_cmd(vars.browser), "Launch Browser")
 if features.contexts then
 	bind("SUPER + Z", hl.dsp.exec_cmd("qs ipc call sessions toggle"), "Open Desktop Sessions")
 	bind("SUPER + SHIFT + Z", hl.dsp.exec_cmd("qs ipc call sessions dispensary"), "Session Dispensary")
+	bind("SUPER + CTRL + SHIFT + Z", function()
+		local window = hl.get_active_window()
+		if window and window.address:match("^0x%x+$") then
+			hl.exec_cmd("qs ipc call sessions moveWindow " .. window.address)
+		end
+	end, "Move Window to Context and Follow")
 	bind("SUPER + CTRL + grave", function()
 		sessions.previous()
 	end, "Previous Desktop Session")

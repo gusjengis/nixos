@@ -73,4 +73,11 @@ require("keybinds")
 assert(binds["SUPER + CTRL + ALT + SHIFT + R"].value == "systemctl reboot")
 assert(binds["SUPER + CTRL + ALT + SHIFT + S"].value == "systemctl poweroff")
 assert(binds["SUPER + CTRL + ALT + SHIFT + E"].value == "context-session-exit")
+hl.get_active_window = function() return { address = "0xabc" } end
+binds["SUPER + CTRL + SHIFT + Z"]()
+assert(launched[#launched] == "qs ipc call sessions moveWindow 0xabc", "capture focused window before opening picker")
+local launch_count = #launched
+hl.get_active_window = function() return nil end
+binds["SUPER + CTRL + SHIFT + Z"]()
+assert(#launched == launch_count, "no focused window means no picker")
 print("PASS: context saves never gate reboot/poweroff; compositor exit uses bounded helper")

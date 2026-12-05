@@ -103,6 +103,15 @@ ShellRoot {
                 check(JSON.stringify(organizer.parents) === JSON.stringify([null, "ordinary-home", "nested"]), "Pinned root must not add redundant browser column");
                 state.contextCatalog = Object.assign({}, state.contextCatalog, { active_context: "ordinary-home" });
                 check(!state.atHome, "Same name must not give ordinary context root styling");
+                organizer.openForWindow("0xabc");
+                check(organizer.visible && organizer.movingWindow === "0xabc", "Move picker freezes selected window address");
+                organizer.visible = false;
+                check(!organizer.movingWindow, "Cancel discards captured window");
+                organizer.open();
+                check(!organizer.movingWindow, "Normal organizer never inherits move mode");
+                organizer.visible = false;
+                organizer.openForWindow("invalid");
+                check(!organizer.visible, "Invalid window selection never opens picker");
                 passed = true;
                 console.log("Context organizer: navigation, selection, memory, fuzzy search and move guards passed");
             } catch (error) { console.error("FAILED:", error); return; }

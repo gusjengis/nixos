@@ -47,6 +47,7 @@ PanelWindow {
     property string revealAfterRefresh: ""
     property string notice: ""
     property bool restoring: false
+    property string movingWindow: ""
     readonly property var currentNode: searching ? results[resultIndex] || null : node(selectedIds[0])
     readonly property var currentParent: parents[Math.min(depth, parents.length - 1)] || null
     readonly property var moveChoices: [{ id: "", label: "Top level", breadcrumb: "All contexts", ancestors: [] }]
@@ -124,12 +125,26 @@ PanelWindow {
         if (currentNode.is_group) {
             if (searching) reveal(currentNode.id);
             enterColumn(depth + 1);
-        } else if (DesktopSessions.switchSession(currentNode.id)) awaiting = "open";
+        } else activateContext(currentNode.id);
+    }
+    function activateContext(id) {
+        const started = movingWindow ? DesktopSessions.moveWindow(id, movingWindow) : DesktopSessions.switchSession(id);
+        if (started) awaiting = "open";
     }
     function openHome() {
-        if (DesktopSessions.homeId && DesktopSessions.switchSession(DesktopSessions.homeId)) awaiting = "open";
+        if (DesktopSessions.homeId) activateContext(DesktopSessions.homeId);
     }
+    function openForWindow(address) {
+        if (!/^0x[0-9a-fA-F]+$/.test(address) || DesktopSessions.busy) return;
+        open();
+        clipboard = [];
+        dialogMode = "";
+        movingWindow = address;
+        notice = "Choose destination. Enter moves this window and follows it. Closed contexts restore saved apps. Esc cancels.";
+    }
+    onVisibleChanged: if (!visible) { movingWindow = ""; notice = ""; }
     function open() {
+        movingWindow = "";
         search.text = "";
         resultIndex = 0;
         const monitor = Hyprland.focusedMonitor;
@@ -148,7 +163,7 @@ PanelWindow {
         else open();
     }
     function showDialog(mode, child) {
-        if (DesktopSessions.busy) return;
+        if (DesktopSessions.busy || movingWindow) return;
         if ((mode === "rename" || mode === "move" || mode === "delete") && !currentNode) return;
         dialogIds = searching && currentNode ? [currentNode.id] : selectedIds.slice();
         if (mode === "rename" && dialogIds.length !== 1) return;
@@ -164,7 +179,7 @@ PanelWindow {
     }
     function closeDialog() { dialogMode = ""; focusBrowse(); }
     function editWorkingDirectory(context) {
-        if (!context || context.is_group || DesktopSessions.busy) return;
+        if (!context || context.is_group || DesktopSessions.busy || movingWindow) return;
         dialogIds = [context.id];
         dialogMode = "working-directory";
         edit.text = context.working_directory || ".";
@@ -184,7 +199,7 @@ PanelWindow {
         }
     }
     function move(ids, parent) {
-        if (!ids.length || DesktopSessions.busy) return false;
+        if (!ids.length || DesktopSessions.busy || movingWindow) return false;
         const args = ids.slice();
         if (parent) args.push("--parent", parent);
         if (DesktopSessions.organize("move", args)) {
@@ -215,6 +230,7 @@ PanelWindow {
         }
     }
     function cut() {
+        if (movingWindow) return;
         clipboard = searching && currentNode ? [currentNode.id] : selectedIds.slice();
         notice = clipboard.length ? clipboard.length + " selected for move. Navigate to destination, then Ctrl+V." : "";
     }
@@ -223,9 +239,11 @@ PanelWindow {
         move(clipboard, searching && currentNode ? currentNode.id : currentParent);
     }
     function undo() {
+        if (movingWindow) return;
         if (DesktopSessions.contextCatalog.can_undo && DesktopSessions.organize("undo", [])) awaiting = "undo";
     }
     function promote() {
+        if (movingWindow) return;
         if (currentNode && currentNode.is_group && DesktopSessions.organize("promote", [currentNode.id])) awaiting = "promote";
     }
     function handleKey(event) {
@@ -359,7 +377,7 @@ PanelWindow {
                             width: 13; height: 13; radius: 7; color: "#ff625c"
                             MouseArea { anchors.fill: parent; onClicked: organizer.visible = false }
                         }
-                        Text { text: "Contexts"; color: "#f1f2f6"; font { family: Theme.fontFamily; pixelSize: 18; weight: Font.DemiBold } }
+                        Text { text: organizer.movingWindow ? "Move window to context" : "Contexts"; color: "#f1f2f6"; font { family: Theme.fontFamily; pixelSize: 18; weight: Font.DemiBold } }
                         Item { Layout.fillWidth: true }
                         ThemedTextField {
                             id: search
@@ -373,8 +391,8 @@ PanelWindow {
                                 organizer.handleKey(event);
                             }
                         }
-                        OrganizerButton { text: "↶ Undo"; enabled: !!DesktopSessions.contextCatalog.can_undo && !DesktopSessions.busy; onClicked: organizer.undo() }
-                        OrganizerButton { text: "+ New context"; primary: true; enabled: !DesktopSessions.busy; onClicked: organizer.showDialog("create", false) }
+                        OrganizerButton { text: "↶ Undo"; visible: !organizer.movingWindow; enabled: !!DesktopSessions.contextCatalog.can_undo && !DesktopSessions.busy; onClicked: organizer.undo() }
+                        OrganizerButton { text: "+ New context"; visible: !organizer.movingWindow; primary: true; enabled: !DesktopSessions.busy; onClicked: organizer.showDialog("create", false) }
                     }
                 }
 
@@ -654,7 +672,7 @@ PanelWindow {
                         configuredDirectory: context ? context.working_directory || directory : ""
                         targetDirectory: context ? context.working_directory_path || directory : ""
                         directoryAvailable: !context || context.working_directory_available !== false
-                        editable: !!context && !context.is_group && !DesktopSessions.busy
+                        editable: !!context && !context.is_group && !DesktopSessions.busy && !organizer.movingWindow
                         onEditRequested: organizer.editWorkingDirectory(context)
                         active: organizer.visible
                     }
@@ -666,16 +684,16 @@ PanelWindow {
                     color: "#2c303b"
                     RowLayout {
                         anchors.fill: parent; anchors.margins: 13; spacing: 9
-                        OrganizerButton { text: "Open"; primary: true; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.openSelected() }
-                        OrganizerButton { text: "New child"; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.showDialog("create", true) }
-                        OrganizerButton { text: "Make context"; visible: !!organizer.currentNode && organizer.currentNode.is_group; enabled: !DesktopSessions.busy; onClicked: organizer.promote() }
-                        OrganizerButton { text: "Rename"; enabled: !!organizer.currentNode && (organizer.searching || organizer.selectedIds.length === 1) && !DesktopSessions.busy; onClicked: organizer.showDialog("rename", false) }
-                        OrganizerButton { text: "Move to…"; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.showDialog("move", false) }
-                        OrganizerButton { text: "Delete…"; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.showDialog("delete", false) }
+                        OrganizerButton { text: organizer.movingWindow ? "Move and follow" : "Open"; primary: true; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.openSelected() }
+                        OrganizerButton { text: "New child"; visible: !organizer.movingWindow; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.showDialog("create", true) }
+                        OrganizerButton { text: "Make context"; visible: !organizer.movingWindow && !!organizer.currentNode && organizer.currentNode.is_group; enabled: !DesktopSessions.busy; onClicked: organizer.promote() }
+                        OrganizerButton { text: "Rename"; visible: !organizer.movingWindow; enabled: !!organizer.currentNode && (organizer.searching || organizer.selectedIds.length === 1) && !DesktopSessions.busy; onClicked: organizer.showDialog("rename", false) }
+                        OrganizerButton { text: "Move to…"; visible: !organizer.movingWindow; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.showDialog("move", false) }
+                        OrganizerButton { text: "Delete…"; visible: !organizer.movingWindow; enabled: !!organizer.currentNode && !DesktopSessions.busy; onClicked: organizer.showDialog("delete", false) }
                         OrganizerButton { text: "Paste here"; visible: organizer.clipboard.length > 0; enabled: !DesktopSessions.busy; onClicked: organizer.paste() }
                         Item { Layout.fillWidth: true }
                         Text {
-                            text: DesktopSessions.busy ? "Applying change…" : organizer.searching ? organizer.results.length + " matches" : organizer.selectedIds.length > 1 ? organizer.selectedIds.length + " selected" : "← → Explore   ↑ ↓ Select   Enter Open"
+                            text: DesktopSessions.busy ? (organizer.movingWindow ? "Opening context and moving window…" : "Applying change…") : organizer.searching ? organizer.results.length + " matches" : organizer.selectedIds.length > 1 ? organizer.selectedIds.length + " selected" : "← → Explore   ↑ ↓ Select   Enter " + (organizer.movingWindow ? "Move" : "Open")
                             color: "#a3aec2"; font { family: Theme.fontFamily; pixelSize: 12 }
                         }
                     }

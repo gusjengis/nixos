@@ -46,6 +46,7 @@ let
 
   rebuildCmd = pkgs.writeShellApplication {
     name = "rebuild";
+    runtimeInputs = [ pkgs.git ];
     text = ''
       repo=${repoRoot}
       command_name="rebuild"
@@ -54,14 +55,16 @@ let
       host="''${NIXOS_HOST:-$host}"
       ${resolveHost}
 
+      ${builtins.readFile ./save-build.sh}
       echo "rebuild: building $host"
-      exec /run/wrappers/bin/sudo /run/current-system/sw/bin/nixos-rebuild switch \
+      build_and_save /run/wrappers/bin/sudo /run/current-system/sw/bin/nixos-rebuild switch \
         --flake "$repo#$host" "$@"
     '';
   };
 
   rehomeCmd = pkgs.writeShellApplication {
     name = "rehome";
+    runtimeInputs = [ pkgs.git ];
     text = ''
       # The installed Home Manager configuration identifies this machine even
       # when the runtime hostname is stale during installation or recovery.
@@ -70,8 +73,9 @@ let
       host="''${HM_HOST:-${lib.escapeShellArg hostName}}"
       ${resolveHost}
 
+      ${builtins.readFile ./save-build.sh}
       echo "rehome: building $host"
-      exec home-manager switch --flake "$repo#$host" "$@"
+      build_and_save home-manager switch --flake "$repo#$host" "$@"
     '';
   };
 

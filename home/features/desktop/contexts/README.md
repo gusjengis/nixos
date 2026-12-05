@@ -27,6 +27,12 @@ Neovim, lazygit, and tmux remain core utilities with development disabled.
   searches never create sessions.
 - `Super+Shift+Z`: Miller-column context organizer. Browse without launching;
   Enter opens/restores a context, reusing its existing runtime when already open.
+- `Super+Ctrl+Shift+Z`: pick a destination for the focused window, then Enter or
+  **Move and follow**. Keeps its workspace number and monitor (or local scratchpad
+  role), transfers session-local pins, and follows the selected window. Closed
+  destinations finish normal saved-app restoration before the final move/focus.
+  Escape cancels the picker. This moves desktop placement, not application data,
+  chat ownership, notebook vaults, or existing process working directories.
 - In the organizer, `Ctrl+N` creates in the focused column; `Ctrl+Shift+N` creates
   beneath the selected context. Creation does not open a runtime session.
 - `Super+N`: context notebook. First open automatically shows it.
