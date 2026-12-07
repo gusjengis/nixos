@@ -1,0 +1,19 @@
+From: Hyprland upstream PR #16572
+Subject: Allow tearing to start before nextRenderTorn is set
+
+Backport https://github.com/hyprwm/Hyprland/pull/16572.
+The readiness check includes nextRenderTorn, which is only set inside this
+branch. Checking it here prevents the first asynchronous frame forever.
+The render path still checks whether tearing is permitted before committing.
+
+diff --git a/src/desktop/view/window/Window.cpp b/src/desktop/view/window/Window.cpp
+--- a/src/desktop/view/window/Window.cpp
++++ b/src/desktop/view/window/Window.cpp
+@@ -1791,6 +1791,6 @@
+     // tearing: if solitary, redraw it. This still might be a single surface window
+     if (PMONITOR && PMONITOR->m_solitaryClient.lock() == m_self.lock() && canBeTorn() && PMONITOR->m_tearingState.canTear && wlSurface()->resource()->m_current.texture &&
+-        !PMONITOR->isTearingBlocked() && HADDAMAGE) {
++        HADDAMAGE) {
+ 
+         if (PMONITOR->m_tearingState.busy)
+             PMONITOR->m_tearingState.frameScheduledWhileBusy = true;

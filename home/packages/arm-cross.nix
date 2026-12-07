@@ -55,7 +55,10 @@ let
   ];
   hyprland = hyprPkgs.buildCache.cmake (
     hyprPkgs.hyprland.overrideAttrs (old: {
-      patches = (old.patches or [ ]) ++ [ ../features/desktop/hyprland/portable-layer-render.patch ];
+      patches = (old.patches or [ ]) ++ [
+        ../features/desktop/hyprland/tearing-start.patch
+        ../features/desktop/hyprland/portable-layer-render.patch
+      ];
     })
   );
   pickerPkgs = mkCross inputs.hyprpicker.inputs.nixpkgs [

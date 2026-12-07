@@ -18,7 +18,8 @@ hl.config({
 			inactive_border = "rgba(404040ff)",
 		},
 		resize_on_border = false,
-		allow_tearing = false,
+		-- Permit asynchronous presentation when a fullscreen app requests it.
+		allow_tearing = true,
 		layout = "dwindle",
 	},
 	decoration = {
@@ -70,6 +71,13 @@ hl.window_rule({
 	name = "chromium-focus-on-activate",
 	match = { class = "^(chromium|chromium-browser)$" },
 	focus_on_activate = not require("desktop-features").contexts,
+})
+
+-- Overwatch opts into low-latency tearing; ordinary windows stay synchronized.
+hl.window_rule({
+	name = "overwatch-immediate",
+	match = { class = "^(steam_app_2357570|[Oo]verwatch[.]exe)$" },
+	immediate = true,
 })
 
 hl.curve("easeOutQuint", { type = "bezier", points = { { 0.23, 1 }, { 0.32, 1 } } })

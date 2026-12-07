@@ -116,7 +116,7 @@
                 let
                   upstream = inputs.hyprland.packages.${system};
                   patched = upstream.hyprland.overrideAttrs (old: {
-                    patches = (old.patches or [ ]) ++ lib.optional final.stdenv.hostPlatform.isAarch64
+                    patches = (old.patches or [ ]) ++ [ ./home/features/desktop/hyprland/tearing-start.patch ] ++ lib.optional final.stdenv.hostPlatform.isAarch64
                       ./home/features/desktop/hyprland/portable-layer-render.patch;
                   });
                 in upstream // { hyprland = final.fleetBuilds.select "hyprland" (final.buildCache.cmake patched); };
