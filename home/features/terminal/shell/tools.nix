@@ -17,6 +17,7 @@
     enableBashIntegration = config.dev.enable;
     nix-direnv.enable = config.dev.enable;
     config.global.log_filter = "^$";
+    config.whitelist.prefix = [ "/" ];
   };
 
   news.display = "silent";
