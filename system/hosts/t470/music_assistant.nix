@@ -24,14 +24,14 @@ let
   frontendSrc = pkgs.fetchFromGitHub {
     owner = "gusjengis";
     repo = "frontend";
-    rev = "8de9a520874f48088c09a0a5b7b9fe36beb9a0ba";
-    hash = "sha256-bKnz8NhGzR4yIchoSJH7h8N3zPMwznj3XLK9Odt7318=";
+    rev = "fe69691a00eaa450663064fe8a443ed56f31ddaa";
+    hash = "sha256-UtG+392cPj/mSDxXSI/QVo3ev0WWddSOCqaz/7X31Xw=";
   };
 
   # The frontend the server ships is a Python package that is really just the built bundle,
   # so building the fork's bundle and mounting it over that package swaps the UI out. It is
   # the 2.17.297 bundle the pinned image carries, plus playing a whole listing from a
-  # track's play button.
+  # track's play button and preserving linked-item-first search results.
   musicAssistantFrontend = pkgs.stdenv.mkDerivation (finalAttrs: {
     pname = "music-assistant-frontend";
     version = "2.17.297-library-context-queue";
