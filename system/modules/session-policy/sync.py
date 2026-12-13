@@ -37,8 +37,8 @@ def sync(reader, python, policy, run=subprocess.run):
         print(f'Sleep-time sync unavailable; retaining accepted schedule: {error}',
               file=sys.stderr)
         return
-    # Never write policy state ourselves. Rejected late changes leave the
-    # accepted schedule intact and are retried on the next reconciliation.
+    # Never write policy state ourselves. Failed adoption leaves the accepted
+    # schedule intact and is retried on the next reconciliation.
     result = run([python, policy, 'adopt', desired], check=False)
     if result.returncode:
         print('Sleep-time change not accepted; retaining accepted schedule.',

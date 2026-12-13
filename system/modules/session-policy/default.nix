@@ -23,7 +23,7 @@ in
   imports = [ "${material}/module.nix" ];
   sessionSchedule = import ./schedule.nix;
   # Both activation and minute-by-minute reconciliation go through the same
-  # existing adoption gate. Offline HA must not disable local enforcement.
+  # schedule adoption. Offline HA must not disable local enforcement.
   system.activationScripts.sessionPolicy.text = lib.mkForce "${sync}";
   systemd.services.r6a1.serviceConfig.ExecStartPre = [ sync ];
 }
