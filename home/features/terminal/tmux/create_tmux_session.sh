@@ -17,8 +17,8 @@ if [[ -f "$project/flake.nix" && -f "$project/.envrc" ]]; then
 fi
 
 if ! tmux has-session -t "=$session" 2>/dev/null; then
-  tmux new-session -ds "$session" "${environment[@]}" -c "$project" "nvim ."
-  tmux new-window -t "$session" -n "opencode" -c "$project" "opencode"
+  tmux new-session -ds "$session" "${environment[@]}" -c "$project" "direnv exec . nvim ."
+  tmux new-window -t "$session" -n "opencode" -c "$project" "direnv exec . opencode"
   tmux select-window -t "$session:1"
 fi
 
