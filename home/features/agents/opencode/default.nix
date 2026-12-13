@@ -11,12 +11,16 @@ let
   configRoot = "${repoRoot}/home/features/agents/opencode";
   legacyPackages = import ./package.nix { inherit pkgs inputs repoRoot; };
   contextPackages = import ./v2/integration.nix {
-    inherit config pkgs inputs repoRoot sessionPolicy;
+    inherit
+      config
+      pkgs
+      inputs
+      repoRoot
+      ;
     legacy = legacyPackages;
   };
   claudeAuth = import ./claude-auth.nix { inherit pkgs; };
   boundedNotify = import ./peripheral-plugins.nix { inherit pkgs; };
-  sessionPolicy = import ../../../../system/modules/session-policy/materialize.nix { inherit pkgs; };
   hyprlandPackages = pkgs.fleetHyprlandPackages;
   sessionNotify = pkgs.writeShellApplication {
     name = "opencode-session-notify";
@@ -117,8 +121,6 @@ in
         config.lib.file.mkOutOfStoreSymlink "${configRoot}/history-client.mjs";
       "opencode/skills/context-notebook".source =
         config.lib.file.mkOutOfStoreSymlink "${configRoot}/notebook";
-      # This guard is intentionally immutable and rebuild-controlled.
-      "opencode/plugins/session-policy.js".source = "${sessionPolicy}/guard.js";
       "opencode/tui-plugins/tmux-theme.js".source =
         config.lib.file.mkOutOfStoreSymlink "${configRoot}/tui-plugins/tmux-theme.js";
       "opencode/tui-plugins/context-persistence.js".source =
@@ -150,7 +152,6 @@ in
         <!-- caveman-begin -->
         ${builtins.readFile "${inputs.caveman}/src/rules/caveman-activate.md"}
         <!-- caveman-end -->
-        ${builtins.readFile "${sessionPolicy}/agent-policy.md"}
       '';
     };
 
@@ -168,9 +169,11 @@ in
     home.activation.opencodeV2Profile = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
       ${contextPackages.python}/bin/python3 -B "${configRoot}/v2/profile.py" prepare ${contextPackages.specificationFile}
     '';
-    home.activation.opencodeV2Activate = lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "installPackages" "linkGeneration" ] ''
-      ${contextPackages.python}/bin/python3 -B "${configRoot}/v2/profile.py" activate ${contextPackages.specificationFile}
-    '';
+    home.activation.opencodeV2Activate =
+      lib.hm.dag.entryBetween [ "reloadSystemd" ] [ "installPackages" "linkGeneration" ]
+        ''
+          ${contextPackages.python}/bin/python3 -B "${configRoot}/v2/profile.py" activate ${contextPackages.specificationFile}
+        '';
 
     systemd.user.services.opencode-v2-handoff = {
       Unit.Description = "Finish the final V1 OpenCode history writes in the V2 profile";

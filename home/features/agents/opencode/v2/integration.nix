@@ -1,14 +1,27 @@
-{ config, pkgs, inputs, repoRoot, legacy, sessionPolicy }:
+{
+  config,
+  pkgs,
+  inputs,
+  repoRoot,
+  legacy,
+}:
 let
   lib = pkgs.lib;
   root = "${repoRoot}/home/features/agents/opencode";
   system = pkgs.stdenv.hostPlatform.system;
   upstreamPkgs = inputs.opencode-v2.inputs.nixpkgs.legacyPackages.${system};
-  native = pkgs.fleetBuilds.select "opencode" (import ./package.nix { opencode = inputs.opencode-v2; inherit system; });
+  native = pkgs.fleetBuilds.select "opencode" (
+    import ./package.nix {
+      opencode = inputs.opencode-v2;
+      inherit system;
+    }
+  );
   auth = import ./claude-auth.nix { pkgs = upstreamPkgs; };
   notify = import ./session-notify.nix { pkgs = upstreamPkgs; };
-  policy = import ./policy-compat.nix { pkgs = upstreamPkgs; legacy = "${sessionPolicy}/guard.js"; };
-  python = pkgs.python3.withPackages (ps: [ ps.pyyaml ps.plyvel ]);
+  python = pkgs.python3.withPackages (ps: [
+    ps.pyyaml
+    ps.plyvel
+  ]);
   database = "${config.xdg.dataHome}/opencode-v2/opencode.db";
   environment = {
     OPENCODE_PROTOCOL = "2";
@@ -20,7 +33,6 @@ let
     OPENCODE_V2_ROOT = "${root}/v2";
     OPENCODE_V2_AUTH = "${auth}";
     OPENCODE_V2_NOTIFY = "${notify}";
-    OPENCODE_V2_POLICY = "${policy}";
     OPENCODE_V1_RULES = "${config.xdg.configHome}/opencode/AGENTS.md";
     OPENCODE_V1_SKILLS = "${config.xdg.configHome}/opencode/skills";
     OPENCODE_V1_BINARY = "${legacy.native}/bin/opencode";
@@ -48,7 +60,10 @@ let
   specificationFile = pkgs.writeText "opencode-v2-profile.json" (builtins.toJSON specification);
   launcher = pkgs.writeShellApplication {
     name = "opencode";
-    runtimeInputs = [ python pkgs.tmux ];
+    runtimeInputs = [
+      python
+      pkgs.tmux
+    ];
     text = ''exec python3 -B "${root}/v2/launch.py" ${specificationFile} "$@"'';
   };
   chats = pkgs.writeShellApplication {
@@ -57,4 +72,12 @@ let
     text = ''exec python3 -B "${repoRoot}/home/features/desktop/contexts/context_chat_library.py" "$@"'';
   };
 in
-{ inherit native launcher chats python specificationFile; }
+{
+  inherit
+    native
+    launcher
+    chats
+    python
+    specificationFile
+    ;
+}
