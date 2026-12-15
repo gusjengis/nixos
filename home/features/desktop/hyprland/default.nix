@@ -73,6 +73,7 @@ let
   };
 in
 {
+  imports = [ ../wallpaper/circadian.nix ];
   config = lib.mkIf config.desktopEnv.enable {
     home.packages = [
       hyprland

@@ -11,7 +11,7 @@ hl.on("hyprland.start", function()
 		services = services .. " desktop-contexts.service context-shutdown-barrier.service"
 	end
 	hl.exec_cmd(services)
-	hl.exec_cmd("hyprsunset")
+	hl.exec_cmd("if systemctl --user cat circadian.service >/dev/null 2>&1; then session-env-sync circadian.service; else hyprsunset; fi")
 	hl.exec_cmd("hypridle")
 	hl.exec_cmd("hyprpaper")
 

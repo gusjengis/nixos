@@ -469,6 +469,13 @@ fn location(paths: &Paths) -> Option<(f64, f64, &'static str)> {
 /// The current phase of the day, or None when no location is known at all,
 /// which turns phase filtering off rather than guessing.
 fn current_phase(paths: &Paths) -> Option<(Phase, f64, &'static str)> {
+    if env::var_os("WALLPAPER_NOW").is_none() {
+        if let Some(phase) = fs::read_to_string(paths.location_file.with_file_name("circadian-phase"))
+            .ok().and_then(|text| Phase::parse(&text))
+        {
+            return Some((phase, f64::NAN, "home-assistant"));
+        }
+    }
     let (latitude, longitude, source) = location(paths)?;
     // Overridable so the filter can be exercised at any hour.
     let now = env::var("WALLPAPER_NOW")
@@ -937,6 +944,9 @@ fn main() {
     match command {
         "catalog" => print_catalog(&paths, &available, active.as_ref(), &curation, &model, now.map(|(p, _, _)| p)),
         "phase" => match now {
+            Some((phase, elevation, source)) if elevation.is_nan() => println!(
+                "{} {} {} of {} in cycle", phase.name(), source, cycling.len(), visible.len()
+            ),
             Some((phase, elevation, source)) => println!(
                 "{} {:.1} {} {} of {} in cycle",
                 phase.name(),
