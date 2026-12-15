@@ -1,0 +1,98 @@
+# Install on Home Assistant once; routes each reminder to its originating satellite.
+- id: satellite_relative_voice_reminders
+  alias: Satellite relative voice reminders
+  description: Relative reminders use native satellite timers, not a blocking delay.
+  triggers:
+    - trigger: conversation
+      command:
+        - remind me in {duration} to {reminder}
+  actions:
+    - variables:
+        reminder_timers: >-
+          {{ device_entities(trigger.device_id) | select('match', '^timer_list\.') | list
+             if trigger.device_id else [] }}
+        reminder_seconds: >-
+          {% set parts = (trigger.slots.duration | lower | replace('-', ' ') | trim).split() %}
+          {% set units = {'second':1, 'seconds':1, 'minute':60, 'minutes':60, 'hour':3600, 'hours':3600} %}
+          {% set words = {'a':1, 'an':1, 'one':1, 'two':2, 'three':3, 'four':4, 'five':5,
+            'six':6, 'seven':7, 'eight':8, 'nine':9, 'ten':10, 'eleven':11, 'twelve':12,
+            'thirteen':13, 'fourteen':14, 'fifteen':15, 'sixteen':16, 'seventeen':17,
+            'eighteen':18, 'nineteen':19, 'twenty':20, 'thirty':30, 'forty':40,
+            'fifty':50, 'sixty':60, 'seventy':70, 'eighty':80, 'ninety':90} %}
+          {% set quantity = parts[:-1] | join(' ') %}
+          {% set n = namespace(value=0, valid=true) %}
+          {% if (trigger.slots.duration | trim).startswith('-') %}{% set n.valid = false %}{% endif %}
+          {% if is_number(quantity) %}
+            {% set n.value = quantity | float %}
+          {% else %}
+            {% for word in parts[:-1] %}
+              {% if word in words %}{% set n.value = n.value + words[word] %}
+              {% else %}{% set n.valid = false %}{% endif %}
+            {% endfor %}
+          {% endif %}
+          {{ (n.value * units.get(parts[-1] if parts else '', 0)) | int if n.valid else 0 }}
+    - if: "{{ reminder_timers | count == 1 and 0 < reminder_seconds | int <= 604800 }}"
+      then:
+        - action: timer_list.create_timer
+          target:
+            entity_id: "{{ reminder_timers[0] }}"
+          data:
+            name: "Reminder: {{ trigger.slots.reminder }}"
+            duration: "{{ reminder_seconds | int }}"
+        - set_conversation_response: >-
+            I'll remind you in {{ trigger.slots.duration }} to {{ trigger.slots.reminder }}.
+      else:
+        - set_conversation_response: >-
+            Use this reminder on a registered voice satellite, with a duration in seconds,
+            minutes, or hours, up to one week.
+  mode: queued
+  max: 20
+
+- id: satellite_speak_finished_reminders
+  alias: Satellite speak finished reminders
+  description: Speak a finished reminder on the same satellite and dismiss its alarm.
+  triggers:
+    - trigger: event
+      event_type: state_changed
+  conditions:
+    - condition: template
+      value_template: >-
+        {{ trigger.event.data.entity_id.startswith('timer_list.')
+           and trigger.event.data.new_state is not none
+           and trigger.event.data.old_state is not none
+           and is_number(trigger.event.data.new_state.state)
+           and is_number(trigger.event.data.old_state.state)
+           and trigger.event.data.new_state.state | int < trigger.event.data.old_state.state | int }}
+  actions:
+    - variables:
+        timer_entity: "{{ trigger.event.data.entity_id }}"
+        satellites: >-
+          {{ device_entities(device_id(trigger.event.data.entity_id))
+             | select('match', '^assist_satellite\.') | list }}
+    - condition: template
+      value_template: "{{ satellites | count == 1 }}"
+    - action: timer_list.get_timers
+      target:
+        entity_id: "{{ timer_entity }}"
+      data:
+        status:
+          - finished
+      response_variable: finished
+    - repeat:
+        for_each: "{{ finished[timer_entity]['timers'] }}"
+        sequence:
+          - if: "{{ (repeat.item.name | default('', true)).startswith('Reminder: ') }}"
+            then:
+              - action: assist_satellite.announce
+                target:
+                  entity_id: "{{ satellites[0] }}"
+                data:
+                  message: "{{ repeat.item.name }}"
+                  preannounce: false
+              - action: timer_list.remove_timer
+                target:
+                  entity_id: "{{ timer_entity }}"
+                data:
+                  timer_id: "{{ repeat.item.timer_id }}"
+  mode: queued
+  max: 20

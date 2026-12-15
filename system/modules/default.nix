@@ -19,7 +19,6 @@
     ./hardware/grub.nix
     ./hardware/boot_splash.nix
     ./desktop_env/hyprland.nix
-    ./session-policy
     ./desktop_env/usb-sounds.nix
     ./software/first-boot.nix
     ./software/nvim.nix
@@ -36,7 +35,7 @@
     ./software/data_drive_client.nix
     ./software/cloud-drives.nix
     ./users.nix
-  ];
+  ] ++ lib.optional (hostName != "legion") ./session-policy;
 
   config = {
     grub.enable = lib.mkDefault true;

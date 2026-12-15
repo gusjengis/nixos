@@ -1,3 +1,4 @@
+"""Hold-to-talk companion for the native Linux Voice Assistant satellite."""
 import fcntl
 import os
 from pathlib import Path
@@ -42,7 +43,6 @@ def respond(audio):
     result = requests.post(os.environ['ASSIST_ASR'], files={'file': ('speech.wav', audio)}, timeout=35)
     result.raise_for_status()
     text = result.json()['text'].strip()
-    print(f'Parakeet: {time.monotonic() - start:.2f}s')
     if not text:
         raise RuntimeError('No speech recognized')
 
@@ -50,25 +50,35 @@ def respond(audio):
     headers = {'Authorization': 'Bearer ' + token()}
 
     def post(endpoint, **data):
-        result = requests.post(base + '/api/' + endpoint, headers=headers, json=data, timeout=20)
+        result = requests.post(base + '/api/' + endpoint, headers=headers, json=data, timeout=60)
         result.raise_for_status()
         return result.json()
 
+    context = {}
+    if os.environ['ASSIST_DEVICE_ID']:
+        context['device_id'] = os.environ['ASSIST_DEVICE_ID']
+    satellite = os.environ.get('ASSIST_SATELLITE')
+    if satellite:
+        context['satellite_id'] = satellite
     response = post('conversation/process', agent_id='conversation.home_assistant',
-                    language='en', text=text)['response']
+                    language='en', text=text, **context)['response']
     reply = response['speech']['plain']['speech']
     if not reply:
         return
-    path = post('tts_get_url', engine_id=os.environ['ASSIST_TTS'], message=reply)['path']
-    sound = requests.get(base + path, headers=headers, timeout=15)
-    sound.raise_for_status()
-    print(f'Reply ready: {time.monotonic() - start:.2f}s')
-    subprocess.run(['mpv', '--no-config', '--no-video', '--really-quiet', '-'],
-                   input=sound.content, check=True, timeout=90)
+    if satellite:
+        # Use the same output path as native timers, announcements and wake-word replies.
+        post('services/assist_satellite/announce', entity_id=satellite,
+             message=reply, preannounce=False)
+    else:
+        path = post('tts_get_url', engine_id=os.environ['ASSIST_TTS'], message=reply)['path']
+        sound = requests.get(base + path, headers=headers, timeout=15)
+        sound.raise_for_status()
+        subprocess.run(['mpv', '--no-config', '--no-video', '--really-quiet', '-'],
+                       input=sound.content, check=True, timeout=90)
+    print(f'Reply completed: {time.monotonic() - start:.2f}s')
 
 
 def main(action):
-    # A missed release times out and discards the recording instead of sending it.
     runtime = Path(os.environ['XDG_RUNTIME_DIR'])
     address = str(runtime / 'ha-assist.sock')
     with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as control:

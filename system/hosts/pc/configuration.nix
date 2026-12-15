@@ -16,6 +16,7 @@ in
     ./windows-vm.nix
     ./windows-reboot
     ./secure-boot.nix
+    ./lg-c4-edid.nix
   ];
 
   # Vial keyboard only ever gets plugged into this machine.
