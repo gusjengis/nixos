@@ -24,6 +24,7 @@ let
     return {
       contexts = ${lib.boolToString config.desktopContexts.enable},
       personal = ${lib.boolToString config.personalDesktop.enable},
+      haAssist = ${lib.boolToString (config.host.name == "pc")},
       development = ${lib.boolToString config.dev.enable},
       remoteLauncher = ${lib.boolToString config.desktopLauncher.remoteOnly},
       rdp_keymap = ${if config.host.name == "agc-conference" then ''"${hostDir}/rdp-keymap.xkb"'' else "nil"},

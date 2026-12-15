@@ -9,6 +9,7 @@ ShellRoot {
     Component.onCompleted: FocusGuard.suspended = true
     property int stage: 0
     property var actions: []
+    property var drops: []
     function check(value, message) {
         if (!value)
             throw new Error(message);
@@ -47,6 +48,7 @@ ShellRoot {
                     operation: operation,
                     names: names
                 })
+            onFilesDropped: (operation, urls) => test.drops.push({operation: operation, urls: urls})
         }
     }
     Timer {
@@ -56,6 +58,24 @@ ShellRoot {
         onTriggered: {
             try {
                 if (test.stage === 0) {
+                    const drop = {hasUrls: true, urls: ["file:///fixture/notes%20%231.txt"],
+                        supportedActions: Qt.CopyAction | Qt.MoveAction,
+                        accepted: false, accept: function(action) { this.accepted = true; this.action = action; }};
+                    test.check(surface.data.some(item => item.objectName === "desktop-file-drop"), "Desktop has drop target");
+                    test.check(surface.dropAction(drop) === Qt.MoveAction, "Default drop moves");
+                    surface.receiveDrop(drop);
+                    test.check(drop.accepted && drop.action === Qt.MoveAction && test.drops[0].operation === "move", "Accept move and forward payload");
+                    test.check(test.drops[0].urls[0] === drop.urls[0], "URL encoding preserved");
+                    drop.supportedActions = Qt.CopyAction;
+                    surface.receiveDrop(drop);
+                    test.check(drop.action === Qt.CopyAction && test.drops[1].operation === "copy", "Control drop copies");
+                    test.check(surface.dropAction(drop) === Qt.CopyAction, "Copy-only source supported");
+                    drop.urls = ["https://example.com/file"];
+                    test.check(surface.dropAction(drop) === Qt.IgnoreAction, "Remote URL rejected");
+                    drop.urls = ["file:///fixture/file"];
+                    surface.busy = true;
+                    test.check(surface.dropAction(drop) === Qt.IgnoreAction, "Busy drop rejected");
+                    surface.busy = false;
                     test.check(surface.ordered[0].name.endsWith(".pdf"), "Name sorting");
                     surface.choose("Documents", 0);
                     surface.choose("Notes & plans.txt", Qt.ControlModifier);
@@ -87,7 +107,7 @@ ShellRoot {
                     test.check(surface.selected.length === 0, "Switch clears selection");
                     surface.entries = [];
                     test.check(surface.ordered.length === 0, "Empty context clears icons");
-                    console.log("PASS: desktop sorting, multiselect, opening, external deletion, menu, context isolation");
+                    console.log("PASS: desktop drop actions, sorting, multiselect, opening, external deletion, menu, context isolation");
                     Qt.quit();
                 }
             } catch (error) {

@@ -1,6 +1,8 @@
 # Main desktop.
 { pkgs, ... }:
 {
+  imports = [ ../../features/desktop/ha-assist ];
+
   laptop.enable = false;
 
   gaming.enable = true;

@@ -6,16 +6,20 @@ QtObject {
     id: root
     property string directory: ""
     property var entries: []
-    property string error: ""
+    readonly property string error: actionError || listingError
+    property string actionError: ""
+    property string listingError: ""
     property bool loaded: false
     readonly property bool busy: listing.running || action.running
+    readonly property bool actionBusy: action.running
     // A long-lived shell can retain a PATH pointing at the previous generation.
     readonly property string helper: Quickshell.env("HOME") + "/.nix-profile/bin/context-desktop-files"
     signal created(string name)
 
     onDirectoryChanged: {
         entries = [];
-        error = "";
+        actionError = "";
+        listingError = "";
         loaded = false;
         refresh();
     }
@@ -27,12 +31,13 @@ QtObject {
     }
 
     function run(operation, names) {
-        if (!directory || action.running) return;
+        if (!directory || action.running) return false;
         action.owner = directory;
         action.operation = operation;
         action.names = names || [];
-        error = "";
+        actionError = "";
         action.running = true;
+        return true;
     }
 
     property var poll: Timer {
@@ -54,10 +59,10 @@ QtObject {
                 const value = JSON.parse(output.text);
                 if (!Array.isArray(value)) throw new Error("Invalid desktop response");
                 if (JSON.stringify(value) !== JSON.stringify(root.entries)) root.entries = value;
-                root.error = "";
+                root.listingError = "";
             } catch (error) {
                 root.entries = [];
-                root.error = error.message;
+                root.listingError = error.message;
             }
             root.loaded = true;
         }
@@ -72,13 +77,13 @@ QtObject {
         stderr: StdioCollector { id: actionErrors }
         onExited: (code, status) => {
             if (owner !== root.directory) return;
-            if (code || status) root.error = actionErrors.text.trim() || "Desktop action failed";
+            if (code || status) root.actionError = actionErrors.text.trim() || "Desktop action failed";
             else {
                 if (operation === "new-folder") {
                     try { root.created(JSON.parse(actionOutput.text).created); } catch (_) {}
                 }
-                root.refresh();
             }
+            root.refresh();
         }
     }
 }

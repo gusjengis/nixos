@@ -73,6 +73,10 @@ if features.personal then
 		"Dictate to Obsidian"
 	)
 	hl.bind("CTRL + code:202", hl.dsp.exec_cmd(stop_dictation), { release = true })
+	if features.haAssist then
+		bind("SHIFT + code:202", hl.dsp.exec_cmd("ha-assist start"), "Talk to Home Assistant")
+		hl.bind("SHIFT + code:202", hl.dsp.exec_cmd("ha-assist stop"), { release = true })
+	end
 	bind("XF86AudioMicMute", hl.dsp.exec_cmd("handy --toggle-transcription"), "Dictate")
 	hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("handy --toggle-transcription"), { release = true })
 end

@@ -6,8 +6,11 @@ import json
 import mimetypes
 import os
 from pathlib import Path
+import shutil
+import stat
 import subprocess
 import sys
+from urllib.parse import unquote, urlsplit
 
 
 def entries(directory):
@@ -65,9 +68,65 @@ def child(directory, name):
     return directory / name
 
 
+def local_file(url):
+    value = urlsplit(url)
+    if (value.scheme != "file" or value.netloc not in ("", "localhost")
+            or value.query or value.fragment):
+        raise ValueError("Only local file drops are supported")
+    path = Path(unquote(value.path, errors="strict"))
+    if not path.is_absolute() or "\x00" in str(path) or path.name in ("", ".", ".."):
+        raise ValueError("Invalid dropped file URL")
+    return path
+
+
+def copy_file(source, destination):
+    # Exclusive creation protects files that appear after the preflight check.
+    source, destination = Path(source), Path(destination)
+    if not stat.S_ISREG(source.stat().st_mode):
+        raise OSError(f"Cannot copy special file {source}")
+    with source.open("rb") as incoming, destination.open("xb") as outgoing:
+        shutil.copyfileobj(incoming, outgoing)
+    shutil.copystat(source, destination)
+
+
+def transfer(directory, urls, operation):
+    plans = []
+    destinations = set()
+    for url in urls:
+        source = local_file(url)
+        mode = source.lstat().st_mode  # Broken symlinks are valid files to transfer.
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+            raise ValueError("Only files, folders, and symlinks can be dropped")
+        destination = directory / source.name
+        if source.parent.resolve() == directory.resolve():
+            continue  # Dropping an existing desktop item is a no-op.
+        if source.is_dir() and not source.is_symlink() and source.resolve() in (directory.resolve(), *directory.resolve().parents):
+            raise ValueError("Cannot drop a folder into itself")
+        if destination in destinations or os.path.lexists(destination):
+            raise ValueError(f"A desktop item named {source.name!r} already exists; nothing was replaced")
+        destinations.add(destination)
+        plans.append((source, destination))
+    # Validate the entire drop before moving anything.
+    for source, destination in plans:
+        if operation == "move":
+            # GIO supports cross-filesystem moves. -i with closed stdin refuses
+            # overwrite even if another process creates the target mid-transfer.
+            subprocess.run(["gio", "move", "-T", "-i", "--", str(source), str(destination)],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, check=True)
+            if os.path.lexists(source):
+                raise ValueError(f"Could not move {source.name!r}; source was kept")
+        elif source.is_symlink():
+            destination.symlink_to(os.readlink(source))
+        elif source.is_dir():
+            shutil.copytree(source, destination, symlinks=True, copy_function=copy_file)
+        else:
+            copy_file(source, destination)
+    return [destination.name for _, destination in plans]
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["list", "new-folder", "open", "trash"])
+    parser.add_argument("action", choices=["list", "new-folder", "open", "trash", "move", "copy"])
     parser.add_argument("directory", type=Path)
     parser.add_argument("names", nargs="*")
     args = parser.parse_args()
@@ -78,6 +137,8 @@ def main():
         print(json.dumps(entries(directory)))
     elif args.action == "new-folder":
         print(json.dumps({"created": new_folder(directory)}))
+    elif args.action in ("move", "copy"):
+        print(json.dumps({"transferred": transfer(directory, args.names, args.action)}))
     else:
         paths = [child(directory, name) for name in args.names]
         if args.action == "trash":

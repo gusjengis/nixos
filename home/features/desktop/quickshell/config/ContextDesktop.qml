@@ -42,10 +42,12 @@ Scope {
                 directory: root.directory
                 entries: files.entries
                 error: files.error
+                busy: files.actionBusy
                 iconSize: preferences.iconSize
                 sortBy: preferences.sortBy
                 onInteracted: window.keyboardWanted = true
                 onAction: (operation, names) => files.run(operation, names)
+                onFilesDropped: (operation, urls) => files.run(operation, urls)
                 onIconSizeRequested: size => preferences.iconSize = size
                 onSortRequested: order => preferences.sortBy = order
                 onWallpaperRequested: Quickshell.execDetached(["quickshell", "ipc", "call", "wallpaper", "open"])

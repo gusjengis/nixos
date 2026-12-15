@@ -10,6 +10,7 @@ FocusScope {
     property string directory: ""
     property var entries: []
     property string error: ""
+    property bool busy: false
     property int iconSize: 48
     property string sortBy: "name"
     property var selected: []
@@ -25,6 +26,7 @@ FocusScope {
         return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
     })
     signal action(string operation, var names)
+    signal filesDropped(string operation, var urls)
     signal iconSizeRequested(int size)
     signal sortRequested(string order)
     signal wallpaperRequested()
@@ -44,6 +46,20 @@ FocusScope {
         else selected = [name];
     }
     function openSelection() { if (selected.length) action("open", selected); }
+    function dropAction(event) {
+        if (!directory || busy || !event.hasUrls || !event.urls.length
+            || !event.urls.every(url => /^file:\/\/(\/|localhost\/)/.test(String(url)))) return Qt.IgnoreAction;
+        // Qt Quick DragEvent has no modifiers property. Strata offers COPY
+        // only when Ctrl is held as the drag starts; respect that offer.
+        if (event.supportedActions & Qt.MoveAction) return Qt.MoveAction;
+        return event.supportedActions & Qt.CopyAction ? Qt.CopyAction : Qt.IgnoreAction;
+    }
+    function receiveDrop(event) {
+        const operation = dropAction(event);
+        if (operation === Qt.IgnoreAction) { event.accepted = false; return; }
+        filesDropped(operation === Qt.MoveAction ? "move" : "copy", event.urls.map(url => String(url)));
+        event.accept(operation);
+    }
     function showMenu(x, y, item) {
         menu.itemMenu = item;
         const point = root.mapToItem(null, x, y);
@@ -72,6 +88,30 @@ FocusScope {
             }
         } else { event.accepted = false; return; }
         event.accepted = true;
+    }
+
+    DropArea {
+        id: fileDrop
+        objectName: "desktop-file-drop"
+        anchors.fill: parent
+        onEntered: drag => {
+            const action = root.dropAction(drag);
+            if (action === Qt.IgnoreAction) drag.accepted = false;
+            else drag.accept(action);
+        }
+        onPositionChanged: drag => {
+            const action = root.dropAction(drag);
+            if (action === Qt.IgnoreAction) drag.accepted = false;
+            else drag.accept(action);
+        }
+        onDropped: drop => root.receiveDrop(drop)
+    }
+
+    Rectangle {
+        anchors.fill: parent
+        color: "#105da9ff"
+        border { width: 2; color: "#995da9ff" }
+        visible: fileDrop.containsDrag
     }
 
     MouseArea {

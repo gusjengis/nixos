@@ -14,7 +14,7 @@ ShellRoot {
         onTriggered: {
             try {
                 if (!files.loaded || files.busy) return;
-                root.check(!files.error, files.error);
+                if (root.stage < 5) root.check(!files.error, files.error);
                 if (root.stage === 0) {
                     root.check(files.entries.length === 1 && files.entries[0].name === "first.txt", "Read context home, exclude metadata");
                     files.directory = root.second;
@@ -32,9 +32,28 @@ ShellRoot {
                 } else if (root.stage === 3) {
                     if (files.entries.length === 0) { files.refresh(); return; }
                     root.check(files.entries.length === 1 && files.entries[0].name === "untitled folder", "Create in originating desktop folder");
+                    files.run("copy", ["file://" + root.first + "/first.txt"]);
+                    root.stage = 4;
+                } else if (root.stage === 4) {
+                    if (files.entries.length !== 2) { files.refresh(); return; }
+                    root.check(files.entries.some(entry => entry.name === "first.txt"), "Drop copy appears on desktop");
+                    files.run("move", ["file://" + root.first + "/first.txt"]);
+                    root.stage = 5;
+                } else if (root.stage === 5) {
+                    root.check(files.actionError.includes("already exists"), "Collision error reaches desktop");
+                    files.refresh();
+                    root.stage = 6;
+                } else if (root.stage === 6) {
+                    root.check(files.error.includes("already exists"), "Refresh preserves transfer error");
+                    files.run("move", ["file://" + root.first + "/.context/move.txt"]);
+                    root.stage = 7;
+                } else if (root.stage === 7) {
+                    root.check(!files.error, files.error);
+                    if (files.entries.length !== 3) { files.refresh(); return; }
+                    root.check(files.entries.some(entry => entry.name === "move.txt"), "Move drop appears on desktop");
                     files.directory = "";
-                    root.check(!files.loaded && !files.entries.length, "No owner clears desktop");
-                    console.log("PASS: desktop model listing, context switch, stale response, new folder, no owner");
+                    root.check(!files.loaded && !files.entries.length && !files.error, "No owner clears desktop and errors");
+                    console.log("PASS: desktop model listing, context switch, stale response, new folder, copy/move drops, collision, no owner");
                     Qt.quit();
                 }
             } catch (error) { console.error("FAILED:", error); Qt.quit(); }
