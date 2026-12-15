@@ -31,7 +31,8 @@ class InProgressTests(unittest.TestCase):
             self.assertNotIn("FAILED:", output)
             self.assertIn("PASS: per-context visibility", output)
             self.assertEqual(calls.read_text().splitlines(), [
-                "toggle-work-widget first", "toggle-work-widget first", "toggle-work-widget second"])
+                "toggle-work-widget first --monitor eDP-1", "toggle-work-widget first --monitor DP-1",
+                "toggle-work-widget second --monitor DP-1"])
 
     def test_native_model(self):
         with tempfile.TemporaryDirectory(prefix="in-progress-") as directory:

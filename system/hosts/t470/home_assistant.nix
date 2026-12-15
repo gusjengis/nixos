@@ -6,21 +6,6 @@
   ...
 }:
 
-let
-  hacs =
-    pkgs.runCommand "hacs-2.0.5"
-      {
-        src = pkgs.fetchurl {
-          url = "https://github.com/hacs/integration/releases/download/2.0.5/hacs.zip";
-          hash = "sha256-l75rgkpPOOaDcozG3XI2f2uLrQpDQosbO5h6MIet9BM=";
-        };
-        nativeBuildInputs = [ pkgs.unzip ];
-      }
-      ''
-        mkdir -p "$out"
-        unzip "$src" -d "$out"
-      '';
-in
 {
   options = {
     homeAssistant.enable = lib.mkEnableOption "enables hyprland";
@@ -32,11 +17,11 @@ in
       containers.homeassistant = {
         volumes = [
           "home-assistant:/config"
-          "${hacs}:/config/custom_components/hacs:ro"
           "/run/dbus:/run/dbus:ro"
         ];
         environment.TZ = "America/Los_Angeles";
-        image = "ghcr.io/home-assistant/home-assistant:stable"; # Warning: if the tag does not change, the image will not be updated
+        # Explicit release and immutable digest: upgrades happen deliberately.
+        image = "ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac";
         extraOptions = [
           "--network=host"
           # Required for Bluetooth management and automatic adapter recovery.

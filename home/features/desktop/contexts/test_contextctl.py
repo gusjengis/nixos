@@ -114,6 +114,28 @@ class ContextTests(unittest.TestCase):
             self.assertEqual(ctl.main(["toggle-work-widget", first["id"]]), 0)
         self.assertEqual(ctl.read_json(metadata), {**original, "work_widget_visible": True})
 
+    def test_work_widget_visibility_is_per_monitor(self):
+        first = ctl.create("First")
+        second = ctl.create("Second")
+        metadata = ctl.root() / "First/.context/context.json"
+        original = ctl.read_json(metadata)
+        original.update(work_widget_visible=False, custom={"keep": True})
+        ctl.atomic_json(metadata, original)
+        def toggle(monitor):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ctl.main(["toggle-work-widget", first["id"], "--monitor", monitor]), 0)
+        toggle("eDP-1")
+        self.assertEqual(ctl.read_json(metadata), {**original, "work_widget_monitors": {"eDP-1": True}})
+        toggle("DP-1")
+        toggle("eDP-1")
+        expected = {"eDP-1": False, "DP-1": True}
+        self.assertEqual(ctl.selected_context(first["id"])["work_widget_monitors"], expected)
+        self.assertEqual(ctl.selected_context(second["id"])["work_widget_monitors"], {})
+        ctl.index_path().unlink()
+        values = {item["id"]: item for item in ctl.publish()["contexts"]}
+        self.assertEqual(values[first["id"]]["work_widget_monitors"], expected)
+        self.assertFalse(values[first["id"]]["work_widget_visible"])
+
     def test_unknown_work_widget_owner_does_not_change_metadata(self):
         ctl.create("First")
         metadata = ctl.root() / "First/.context/context.json"

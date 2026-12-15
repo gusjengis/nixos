@@ -58,6 +58,7 @@ let
       patches = (old.patches or [ ]) ++ [
         ../features/desktop/hyprland/tearing-start.patch
         ../features/desktop/hyprland/portable-layer-render.patch
+        ../features/desktop/hyprland/portable-pass-render.patch
       ];
     })
   );

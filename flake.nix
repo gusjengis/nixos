@@ -116,8 +116,10 @@
                 let
                   upstream = inputs.hyprland.packages.${system};
                   patched = upstream.hyprland.overrideAttrs (old: {
-                    patches = (old.patches or [ ]) ++ [ ./home/features/desktop/hyprland/tearing-start.patch ] ++ lib.optional final.stdenv.hostPlatform.isAarch64
-                      ./home/features/desktop/hyprland/portable-layer-render.patch;
+                    patches = (old.patches or [ ]) ++ [ ./home/features/desktop/hyprland/tearing-start.patch ] ++ lib.optionals final.stdenv.hostPlatform.isAarch64 [
+                      ./home/features/desktop/hyprland/portable-layer-render.patch
+                      ./home/features/desktop/hyprland/portable-pass-render.patch
+                    ];
                   });
                 in upstream // { hyprland = final.fleetBuilds.select "hyprland" (final.buildCache.cmake patched); };
               handy = (import inputs.nixpkgs-handy {

@@ -1,0 +1,108 @@
+diff --git a/src/plugins/PluginSystem.cpp b/src/plugins/PluginSystem.cpp
+--- a/src/plugins/PluginSystem.cpp
++++ b/src/plugins/PluginSystem.cpp
+@@ -1,4 +1,5 @@
+ #include "PluginSystem.hpp"
+ #include "../render/LayerRenderCallback.hpp"
++#include "../render/pass/PassAddCallback.hpp"
+ 
+ #include <dlfcn.h>
+@@ -144,4 +145,5 @@ void CPluginSystem::unloadPlugin(const CPlugin* plugin, bool eject) {
+     // A fault/ejection skips PLUGIN_EXIT; never leave callbacks into dlclosed code.
+     Render::clearLayerRenderCallbackForOwner(plugin->m_handle);
++    Render::clearPassAddCallbackForOwner(plugin->m_handle);
+ 
+     if (!eject) {
+diff --git a/src/render/pass/PassAddCallback.hpp b/src/render/pass/PassAddCallback.hpp
+new file mode 100644
+--- /dev/null
++++ b/src/render/pass/PassAddCallback.hpp
+@@ -0,0 +1,22 @@
++#pragma once
++
++#include "Pass.hpp"
++
++namespace Render {
++    using PassAddOriginalV1 = void (*)(CRenderPass*, UP<IPassElement>&&);
++    using PassAddCallbackV1 = void (*)(PassAddOriginalV1, CRenderPass*, UP<IPassElement>&&);
++    using RegisterPassAddV1 = bool (*)(void*, PassAddCallbackV1);
++    using UnregisterPassAddV1 = bool (*)(void*, PassAddCallbackV1);
++
++    void clearPassAddCallbackForOwner(void* owner);
++}
++
++// Private fork API, matching C++ headers/ABI required. Main thread only.
++// Callback consumes the element synchronously; inserted elements must use the
++// continuation, which bypasses this callback. Never retain the continuation or
++// unload the plugin inside it. Owner cleanup also covers forced plugin ejection.
++extern "C" {
++    __attribute__((visibility("default"))) bool hyprland_register_pass_add_v1(void* owner, Render::PassAddCallbackV1 callback);
++    __attribute__((visibility("default"))) bool hyprland_unregister_pass_add_v1(void* owner, Render::PassAddCallbackV1 callback);
++}
++
+diff --git a/src/render/pass/Pass.hpp b/src/render/pass/Pass.hpp
+--- a/src/render/pass/Pass.hpp
++++ b/src/render/pass/Pass.hpp
+@@ -16,7 +16,8 @@ namespace Render {
+         bool    needsPrecomputeBlur();
+ 
+         void    add(UP<IPassElement>&& elem);
++        void    addOriginal(UP<IPassElement>&& elem);
+         void    clear();
+         void    removeAllOfType(const std::string& type);
+ 
+         CRegion render(const CRegion& damage_);
+diff --git a/src/render/pass/Pass.cpp b/src/render/pass/Pass.cpp
+--- a/src/render/pass/Pass.cpp
++++ b/src/render/pass/Pass.cpp
+@@ -1,3 +1,4 @@
+ #include "Pass.hpp"
++#include "PassAddCallback.hpp"
+ #include "../OpenGL.hpp"
+ #include <algorithm>
+@@ -33,8 +34,45 @@ bool CRenderPass::needsPrecomputeBlur() {
+     return std::ranges::any_of(m_passElements, [](const auto& el) { return el.element->needsPrecomputeBlur(); });
+ }
+ 
++namespace {
++    void*                     passAddOwner = nullptr;
++    Render::PassAddCallbackV1 passAddCallback = nullptr;
++}
++
++extern "C" bool hyprland_register_pass_add_v1(void* owner, Render::PassAddCallbackV1 callback) {
++    if (!owner || !callback || passAddOwner)
++        return false;
++    passAddOwner = owner;
++    passAddCallback = callback;
++    return true;
++}
++
++extern "C" bool hyprland_unregister_pass_add_v1(void* owner, Render::PassAddCallbackV1 callback) {
++    if (!owner || owner != passAddOwner || callback != passAddCallback)
++        return false;
++    passAddCallback = nullptr;
++    passAddOwner = nullptr;
++    return true;
++}
++
++void Render::clearPassAddCallbackForOwner(void* owner) {
++    if (owner && owner == passAddOwner) {
++        passAddCallback = nullptr;
++        passAddOwner = nullptr;
++    }
++}
++
+ void CRenderPass::add(UP<IPassElement>&& el) {
++    const auto original = +[](CRenderPass* pass, UP<IPassElement>&& element) { pass->addOriginal(std::move(element)); };
++    if (passAddCallback) {
++        passAddCallback(original, this, std::move(el));
++        return;
++    }
++    original(this, std::move(el));
++}
++
++void CRenderPass::addOriginal(UP<IPassElement>&& el) {
+     m_passElements.emplace_back(SPassElementData{.element = std::move(el)});
+ }
+ 
+ void CRenderPass::simplify(bool willBlur, const CRegion& liveBlurRegion) {

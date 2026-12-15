@@ -523,12 +523,15 @@ Obsidian observes an already-recorded transition without duplicating it.
 The bottom-right QuickShell desktop widget displays the active saved context's
 Todo cards above In-Progress cards, refreshing every five seconds. It grows to
 fit the board up to available screen height, without a fixed row/560px cap.
-`Super+Shift+K` toggles it for the current saved context. Visibility defaults to
-shown and is persisted as `work_widget_visible` in that context's
-`.context/context.json`, alongside its synced configuration. It survives context
+`Super+Shift+K` toggles it on the focused monitor for the current saved context.
+Visibility defaults to shown; per-monitor overrides are persisted by connector name
+as `work_widget_monitors` in that context's `.context/context.json`, alongside its
+synced configuration. Monitors without overrides inherit the existing
+`work_widget_visible` default. It survives context
 switches, QuickShell restarts and reboot. Runtime-only sessions do not change
-another context's preference. Writes use `contextctl toggle-work-widget UUID`
-under the context mutation lock; rapid toggles queue their original context IDs.
+another context's preference. Writes use `contextctl toggle-work-widget UUID --monitor NAME`
+under the context mutation lock; rapid toggles queue their original context IDs
+and monitor names. Missing monitor focus does not change any preference.
 It lives on the top layer,
 reserves no workspace space, and follows workspace switches above application windows.
 Long lists scroll, initially positioned at the active-work end; In-Progress cards

@@ -36,7 +36,10 @@ Scope {
 
     IpcHandler {
         target: "contextWork"
-        function toggle(): void { workVisibility.toggle(); }
+        function toggle(): void {
+            const monitor = Hyprland.focusedMonitor;
+            if (monitor) workVisibility.toggle(monitor.name);
+        }
     }
 
     InProgressModel {
@@ -59,7 +62,7 @@ Scope {
             readonly property var workspace: monitor ? monitor.activeWorkspace : null
             readonly property bool covered: monitorModes.hidesWorkWidget(modelData ? modelData.name : "",
                 workspace ? workspace.toplevels.values.length : 0)
-            visible: workVisibility.shown && root.contextId !== "" && !covered
+            visible: workVisibility.shownOn(modelData.name) && root.contextId !== "" && !covered
             color: "transparent"
             exclusionMode: ExclusionMode.Ignore
             focusable: false

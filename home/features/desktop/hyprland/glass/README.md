@@ -66,14 +66,45 @@ Diagnostics treat successful portable registration as an available layer backend
 while still checking configuration and shader failure. ABI checks are unchanged.
 Missing exports or an occupied registry produce a warning, never an ARM hook fallback.
 
-This fixes layer glass only. Optional subsurface item glass still uses the existing
-`CRenderPass::add` hook and is unavailable on ARM64; window decorations use their
-existing non-hook path. Neither optional feature is enabled by this fix.
+### ARM application-surface backend
+
+For aarch64 targets, Nix also applies `../portable-pass-render.patch` to Hyprland
+and `portable-pass-backend.patch` to Hyprglass. This includes x86-hosted cross
+builds: selection follows the target (`hostPlatform`), not the build machine.
+The x86 compositor and plugin derivations retain their existing function hooks.
+
+The compositor exports `hyprland_register_pass_add_v1` and its unregister pair.
+Its single-owner callback wraps `CRenderPass::add`; the continuation calls
+`addOriginal` directly, so inserting glass does not recurse through the callback.
+It uses the same ownership, forced-ejection cleanup, and matching-header ABI
+rules as the layer callback. No object-layout or virtual-method changes are made.
+
+Strata's existing per-surface protocol regions and glass renderer are unchanged.
+On ARM the plugin advertises the item protocol only after render-pass callback
+registration succeeds. Missing exports or an occupied callback therefore leave
+clients on their opaque fallback rather than promising glass that cannot render.
+Plugin exit and failed initialization unregister this callback as well.
+
+Window and optional subsurface glass configuration switches are unchanged; this
+does not enable them. Client-requested main-surface glass (Strata) is independent
+of those switches. The status `itemProtocol` flag now also requires a usable
+application-render callback on ARM.
+
+Callback ordering, continuation non-recursion, owner rejection, explicit removal,
+and forced-owner cleanup can be tested without starting a compositor:
+
+```sh
+HYPRLAND_SOURCE=/path/to/pinned/hyprland/source \
+  python3 -m unittest discover -s home/features/desktop/hyprland -p test_portable_pass.py
+```
 
 Patch-application and callback regression checks do not prove ARM GPU rendering.
 After an explicit future rebuild/restart, verify `hyprctl -j hyprglass status`
 reports `features.layers.active = true`, open Vicinae/QuickShell glass surfaces,
 and check popups, close snapshots, config reload, and plugin unload/reload.
+Also verify `itemProtocol = true` and Strata's focused sidebar and toolbar glass.
+Activation changes the installed binary, not an already running compositor;
+a new Hyprland session is required to use newly added callback exports.
 
 ## Apple glass for app windows (`apple-glass.patch`)
 

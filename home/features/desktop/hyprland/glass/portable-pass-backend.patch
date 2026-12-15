@@ -1,0 +1,96 @@
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -29,4 +29,5 @@
+ #if defined(__aarch64__)
+ #include <hyprland/src/render/LayerRenderCallback.hpp>
++#include <hyprland/src/render/pass/PassAddCallback.hpp>
+ #include <dlfcn.h>
+ #endif
+diff --git a/src/main.cpp b/src/main.cpp
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -523,8 +524,19 @@
+ using renderPassAddFn = void (*)(Render::CRenderPass*, UP<IPassElement>&&);
+ 
++static Render::PassAddOriginalV1 passAddOriginal = nullptr;
++static Render::UnregisterPassAddV1 unregisterPassAdd = nullptr;
++static bool portablePassBackend = false;
++static void renderPassAddWithOriginal(Render::PassAddOriginalV1, Render::CRenderPass*, UP<IPassElement>&&);
++
++static void unregisterPortablePassBackend() {
++    if (portablePassBackend && unregisterPassAdd)
++        unregisterPassAdd(PHANDLE, renderPassAddWithOriginal);
++    portablePassBackend = false;
++}
++
+ static void callOriginalRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+-    ((renderPassAddFn)g_pGlobalState->renderPassAddHook->m_original)(pass, std::move(el));
++    passAddOriginal(pass, std::move(el));
+ }
+ 
+ // Same enable/disable resolution as the window's own glass (tags, global
+ // enabled, opaque-skip, ...) plus the subsurfaces:enabled kill switch — see
+@@ -720,3 +733,14 @@
++// The continuation bypasses CRenderPass::add, so inserted glass elements never
++// recurse through this callback. Restore it even if rendering throws.
++static void renderPassAddWithOriginal(Render::PassAddOriginalV1 original, Render::CRenderPass* pass, UP<IPassElement>&& el) {
++    struct Restore {
++        Render::PassAddOriginalV1 previous;
++        ~Restore() { passAddOriginal = previous; }
++    } restore{passAddOriginal};
++    passAddOriginal = original;
++    hkRenderPassAdd(pass, std::move(el));
++}
++
+ static void notifySubsurfaceHookFailure() {
+-    if (!g_pGlobalState || g_pGlobalState->renderPassAddHook || g_pGlobalState->subsurfaceHookFailureNotified)
++    if (!g_pGlobalState || portablePassBackend || g_pGlobalState->renderPassAddHook || g_pGlobalState->subsurfaceHookFailureNotified)
+         return;
+@@ -928,16 +954,14 @@
+-    bool renderPassAddFound = false;
+-    auto renderPassAddMatches = HyprlandAPI::findFunctionsByName(PHANDLE, "CRenderPass3add");
+-    for (const auto& match : renderPassAddMatches) {
+-        if (match.demangled.contains("CRenderPass::add") && match.demangled.contains("IPassElement")) {
+-            renderPassAddFound = true;
+-            g_pGlobalState->renderPassAddHook = HyprlandAPI::createFunctionHook(PHANDLE, match.address, (void*)hkRenderPassAdd);
+-            if (g_pGlobalState->renderPassAddHook && !g_pGlobalState->renderPassAddHook->hook()) {
+-                HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderPassAddHook);
+-                g_pGlobalState->renderPassAddHook = nullptr;
+-            }
+-            break;
+-        }
+-    }
++    const auto registerPassAdd = reinterpret_cast<Render::RegisterPassAddV1>(dlsym(RTLD_DEFAULT, "hyprland_register_pass_add_v1"));
++    unregisterPassAdd = reinterpret_cast<Render::UnregisterPassAddV1>(dlsym(RTLD_DEFAULT, "hyprland_unregister_pass_add_v1"));
++    if (registerPassAdd && unregisterPassAdd)
++        portablePassBackend = registerPassAdd(PHANDLE, renderPassAddWithOriginal);
++    if (!portablePassBackend) {
++        HyprlandAPI::addNotificationV2(PHANDLE, {
++            {"text", std::string("[hyprglass] Portable render-pass callback unavailable; application glass protocol disabled")},
++            {"time", (uint64_t)5000},
++            {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
++        });
++    }
+ 
+     // the failure notification waits for the config: see notifySubsurfaceHookFailure()
+-    g_pGlobalState->renderPassAddSymbolFound = renderPassAddFound;
++    g_pGlobalState->renderPassAddSymbolFound = registerPassAdd != nullptr;
+@@ -956,3 +981,4 @@
+-    ItemHints::init();
++    if (portablePassBackend)
++        ItemHints::init();
+ 
+     return {std::string(PLUGIN_NAME), std::string(PLUGIN_DESCRIPTION), std::string(PLUGIN_AUTHOR), std::string(PLUGIN_VERSION)};
+@@ -962,4 +988,5 @@
+ #if defined(__aarch64__)
++    unregisterPortablePassBackend();
+     unregisterPortableLayerBackend();
+ #endif
+     throw;
+@@ -969,4 +996,5 @@
+ #if defined(__aarch64__)
++    unregisterPortablePassBackend();
+     unregisterPortableLayerBackend();
+ #endif
+     if (!g_pGlobalState)

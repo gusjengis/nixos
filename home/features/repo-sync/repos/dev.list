@@ -30,6 +30,7 @@ $HOME/sessions/hyprpicker/;https://github.com/gusjengis/hyprpicker.git
 $HOME/sessions/lazy.nvim/;https://github.com/folke/lazy.nvim
 $HOME/sessions/LiDAR-Import/;https://github.com/gusjengis/LiDAR-Import.git
 $HOME/sessions/Line_Test/;https://github.com/gusjengis/Line_Test.git
+$HOME/sessions/Mac Configuration/;https://github.com/gusjengis/mac-config.git
 $HOME/sessions/log_conversion_script/;https://github.com/gusjengis/log_conversion_script.git
 $HOME/sessions/lsp-servers/;https://github.com/gusjengis/lsp-servers.git
 $HOME/sessions/lsp-servers-cli/;https://github.com/gusjengis/lsp-servers-cli.git

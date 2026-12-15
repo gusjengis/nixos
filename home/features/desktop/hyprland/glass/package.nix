@@ -36,7 +36,7 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
     ./desktop-affinity.patch
     ./dock-menu.patch
     ./dock-ink-regions.patch
-  ];
+  ] ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isAarch64 ./portable-pass-backend.patch;
   postPatch = ''
     cp ${./AppleSystemPresets.inc} src/AppleSystemPresets.inc
     cp ${./DesktopTintMath.hpp} src/DesktopTintMath.hpp

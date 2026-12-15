@@ -6,15 +6,20 @@ import "state"
 Scope {
     id: root
     property string contextId: DesktopSessions.contextCatalog.active_context || ""
-    readonly property bool shown: ((DesktopSessions.contextCatalog.contexts || []).find(context => context.id === root.contextId) || {}).work_widget_visible !== false
+    function shownOn(monitorName) {
+        const context = (DesktopSessions.contextCatalog.contexts || []).find(context => context.id === root.contextId) || {};
+        const monitors = context.work_widget_monitors || {};
+        return (Object.prototype.hasOwnProperty.call(monitors, monitorName)
+            ? monitors[monitorName] : context.work_widget_visible) !== false;
+    }
     property var pendingToggles: []
     property bool writing: false
     readonly property bool busy: writing || pendingToggles.length > 0
 
-    function toggle() {
-        if (!contextId) return;
-        // Capture the owner now, not when a queued write eventually starts.
-        pendingToggles = pendingToggles.concat([contextId]);
+    function toggle(monitorName) {
+        if (!contextId || !monitorName) return;
+        // Capture owner and monitor before focus can change during a queued write.
+        pendingToggles = pendingToggles.concat([{contextId: contextId, monitorName: monitorName}]);
         writeNextToggle();
     }
 
@@ -23,7 +28,8 @@ Scope {
         // Process.running changes asynchronously; reserve the slot immediately.
         writing = true;
         visibilityRequest.didStart = false;
-        visibilityRequest.command = ["contextctl", "toggle-work-widget", pendingToggles[0]];
+        const pending = pendingToggles[0];
+        visibilityRequest.command = ["contextctl", "toggle-work-widget", pending.contextId, "--monitor", pending.monitorName];
         pendingToggles = pendingToggles.slice(1);
         visibilityRequest.running = true;
     }

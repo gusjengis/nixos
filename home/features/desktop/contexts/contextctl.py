@@ -32,7 +32,8 @@ def home_context():
     return {"id": HOME_ID, "name": "Home", "label": "Home", "role": "home",
             "path": str(root()), "cwd": str(cwd), "working_directory": configured,
             "working_directory_path": str(cwd), "working_directory_available": None,
-            "work_widget_visible": data.get("work_widget_visible", True) is not False}
+            "work_widget_visible": data.get("work_widget_visible", True) is not False,
+            "work_widget_monitors": data.get("work_widget_monitors", {})}
 
 
 def with_home(contexts):
@@ -212,7 +213,8 @@ def read_context(directory, check_working_directory=False):
             "working_directory": data["working_directory"],
             "working_directory_path": str(cwd.absolute()),
             "working_directory_available": None,
-            "work_widget_visible": data.get("work_widget_visible", True) is not False}
+            "work_widget_visible": data.get("work_widget_visible", True) is not False,
+            "work_widget_monitors": data.get("work_widget_monitors", {})}
     return check_directory(item) if check_working_directory else item
 
 
@@ -343,7 +345,8 @@ def scan(check_working_directories=True):
                              "working_directory": data["working_directory"],
                              "working_directory_path": str(configured_cwd.absolute()),
                              "working_directory_available": available,
-                             "work_widget_visible": data.get("work_widget_visible", True) is not False})
+                             "work_widget_visible": data.get("work_widget_visible", True) is not False,
+                             "work_widget_monitors": data.get("work_widget_monitors", {})})
         children[:] = sorted(child for child in children if not child.startswith(".")
                              and directory / child not in checkouts and not (directory / child).is_symlink())
     contexts = sorted(contexts, key=lambda item: item["name"])
@@ -438,7 +441,7 @@ def set_working_directory(identifier, value):
     remember_contexts([read_context(directory)])
 
 
-def toggle_work_widget(identifier):
+def toggle_work_widget(identifier, monitor=None):
     """Caller holds mutation_lock; preserve unrelated context metadata."""
     item = selected_context(identifier)
     if item is None:
@@ -446,7 +449,14 @@ def toggle_work_widget(identifier):
     directory = Path(item["path"])
     metadata = contained(directory, directory / ".context/context.json")
     data = read_json(metadata, {}) if identifier == HOME_ID else read_json(metadata)
-    data["work_widget_visible"] = data.get("work_widget_visible", True) is False
+    if monitor is not None:
+        if not monitor.strip():
+            raise ContextError("Monitor name must not be empty")
+        monitors = dict(data.get("work_widget_monitors", {}))
+        monitors[monitor] = monitors.get(monitor, data.get("work_widget_visible", True)) is False
+        data["work_widget_monitors"] = monitors
+    else:
+        data["work_widget_visible"] = data.get("work_widget_visible", True) is False
     atomic_json(metadata, data)
     remember_contexts([read_context(directory)])
 
@@ -967,6 +977,7 @@ def main(argv=None):
     command.add_argument("path")
     command = commands.add_parser("toggle-work-widget")
     command.add_argument("id")
+    command.add_argument("--monitor")
     command = commands.add_parser("close")
     command.add_argument("--runtime", required=True)
     for name in ("notes", "terminal", "files"):
@@ -1083,7 +1094,7 @@ def main(argv=None):
                 elif args.command == "set-working-directory":
                     set_working_directory(args.id, args.path)
                 elif args.command == "toggle-work-widget":
-                    toggle_work_widget(args.id)
+                    toggle_work_widget(args.id, args.monitor)
                 publish()
         if args.command in ("create", "rename"):
             reconcile_notebooks()
