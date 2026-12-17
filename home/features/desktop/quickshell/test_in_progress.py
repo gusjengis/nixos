@@ -13,7 +13,7 @@ import context_notes
 
 
 class InProgressTests(unittest.TestCase):
-    def test_visibility_owner_isolation(self):
+    def test_hold_visibility_never_persists(self):
         with tempfile.TemporaryDirectory(prefix="work-visibility-") as directory:
             helper = Path(directory) / "contextctl"
             calls = Path(directory) / "calls"
@@ -29,10 +29,8 @@ class InProgressTests(unittest.TestCase):
             output = result.stdout + result.stderr
             self.assertEqual(result.returncode, 0, output)
             self.assertNotIn("FAILED:", output)
-            self.assertIn("PASS: per-context visibility", output)
-            self.assertEqual(calls.read_text().splitlines(), [
-                "toggle-work-widget first --monitor eDP-1", "toggle-work-widget first --monitor DP-1",
-                "toggle-work-widget second --monitor DP-1"])
+            self.assertIn("PASS: hold-to-show visibility", output)
+            self.assertFalse(calls.exists(), "Holding the widget must never write context metadata")
 
     def test_native_model(self):
         with tempfile.TemporaryDirectory(prefix="in-progress-") as directory:

@@ -21,6 +21,7 @@ ShellRoot {
     }
 
     ExternalContextMenus {}
+    Satellite {}
 
     LazyLoader {
         active: DesktopFeatures.contexts

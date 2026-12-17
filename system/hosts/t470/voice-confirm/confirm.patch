@@ -1,0 +1,87 @@
+--- components/assist_pipeline/default_pipeline.py
++++ components/assist_pipeline/default_pipeline.py
+@@ -770,3 +770,5 @@
+         try:
+-            if self.tts_stream and self.tts_stream.supports_streaming_input:
++            from homeassistant import voice_confirm
++            pc_voice = voice_confirm.pc(self.host)
++            if not pc_voice and self.tts_stream and self.tts_stream.supports_streaming_input:
+                 tts_input_stream: asyncio.Queue[str | None] | None = asyncio.Queue()
+@@ -988,2 +990,8 @@
+-                if agent_id == conversation.HOME_ASSISTANT_AGENT:
++                if pc_voice:
++                    all_targets_in_satellite_area = False
++                    if intent_response is not None and await voice_confirm.confirm(
++                        self.host.hass, conversation_result
++                    ):
++                        speech = ""
++                elif agent_id == conversation.HOME_ASSISTANT_AGENT:
+                     # Check if all targeted entities were in the same area as
+--- components/conversation/agent_manager.py
++++ components/conversation/agent_manager.py
+@@ -138,3 +138,12 @@
+                     conversation_input.conversation_id = session.conversation_id
+-                    result = await method(conversation_input)
++                    from homeassistant import voice_confirm
++                    played = [] if voice_confirm.pc(conversation_input) else None
++                    token = voice_confirm.playback.set(played)
++                    turn = voice_confirm.music_turn.set(voice_confirm.music_request(conversation_input.text))
++                    try:
++                        result = await method(conversation_input)
++                    finally:
++                        voice_confirm.playback.reset(token)
++                        voice_confirm.music_turn.reset(turn)
++                    result.response.pc_played = bool(played)
+             else:
+@@ -158,2 +165,7 @@
++        from homeassistant import voice_confirm
++        if voice_confirm.pc(conversation_input) and await voice_confirm.confirm(
++            hass, result, getattr(result.response, 'pc_played', False)
++        ):
++            result.response.async_set_speech("")
+         trace.set_result(**result.as_dict())
+         return result
+--- components/media_player/intent.py
++++ components/media_player/intent.py
+@@ -376,3 +376,5 @@
+         first_result = results[0]
++        from homeassistant.voice_confirm import before_music
++        await before_music(intent_obj)
+         try:
+             await hass.services.async_call(
+--- helpers/intent.py
++++ helpers/intent.py
+@@ -1215,2 +1215,5 @@
++        from homeassistant.voice_confirm import TRANSPORT, before_music
++        if states and intent_obj.intent_type in TRANSPORT:
++            await before_music(intent_obj)
+         service_coros: list[Coroutine[Any, Any, None]] = []
+         for state in states:
+--- components/media_player/llm.py
++++ components/media_player/llm.py
+@@ -255,4 +255,9 @@
+         entity_id = _async_match_player(hass, llm_context, args).entity_id
+ 
++        from homeassistant import voice_confirm
++        from homeassistant.exceptions import HomeAssistantError
++        played = voice_confirm.playback.get()
++        if played is not None and not await voice_confirm.chime(hass):
++            raise HomeAssistantError('The speaker was not ready to play music')
+         await hass.services.async_call(
+             DOMAIN,
+@@ -271,3 +275,5 @@
+         )
++        if played is not None:
++            played.append(entity_id)
+         return ToolResult(data={"success": True})
+ 
+@@ -309,2 +309,7 @@
+-        tools.extend([MediaSearchTool(), MediaPlayTool()])
+-    return LLMTools(tools=tools)
++        from homeassistant.voice_confirm import music_turn
++        turn = music_turn.get()
++        tools.append(SavedMixTool())
++        if not turn or not turn['mix_only']:
++            tools.extend([MediaSearchTool(), MediaPlayTool()])
++        return LLMTools(tools=tools, prompt=MIX_PROMPT)
++    return LLMTools(tools=tools)

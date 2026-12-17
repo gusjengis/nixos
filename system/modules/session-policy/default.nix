@@ -1,7 +1,13 @@
-{ inputs, system, lib, ... }:
+{ config, inputs, system, lib, ... }:
 let
   pkgs = import inputs.nixpkgs-system { inherit system; };
   material = import ./materialize.nix { inherit pkgs; };
+  voiceAudioSource = pkgs.runCommand "session-voice-audio" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    mkdir -p "$out"
+    cp ${./voice_audio.py} "$out/voice_audio.py"
+    cp ${./test_voice_audio.py} "$out/test_voice_audio.py"
+    PYTHONDONTWRITEBYTECODE=1 python3 "$out/test_voice_audio.py"
+  '';
   syncSource = pkgs.runCommand "session-sleep-sync" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     mkdir -p "$out"
     cp ${./sync.py} "$out/sync.py"
@@ -21,9 +27,29 @@ let
 in
 {
   imports = [ "${material}/module.nix" ];
-  sessionSchedule = import ./schedule.nix;
-  # Both activation and minute-by-minute reconciliation go through the same
-  # schedule adoption. Offline HA must not disable local enforcement.
-  system.activationScripts.sessionPolicy.text = lib.mkForce "${sync}";
-  systemd.services.r6a1.serviceConfig.ExecStartPre = [ sync ];
+  options.sessionSchedule.voiceAudio = lib.mkEnableOption "nighttime voice-exempt stream muting instead of globally muting speakers";
+  config = {
+    sessionSchedule = import ./schedule.nix;
+    # Both activation and minute-by-minute reconciliation go through the same
+    # schedule adoption. Offline HA must not disable local enforcement.
+    system.activationScripts.sessionPolicy.text = lib.mkForce "${sync}";
+    systemd.services.r6a1.serviceConfig.ExecStartPre = [ sync ];
+    systemd.user.services.assist-night-audio = lib.mkIf config.sessionSchedule.voiceAudio {
+      description = "Mute desktop audio at night without silencing Home Assistant";
+      requires = [ "pipewire-pulse.service" ];
+      after = [ "pipewire-pulse.service" ];
+      serviceConfig = {
+        Type = "notify";
+        Environment = [ "PW_DUMP=${pkgs.pipewire}/bin/pw-dump" "PW_CLI=${pkgs.pipewire}/bin/pw-cli" ];
+        ExecStart = "${pkgs.python3.withPackages (p: [ p.pulsectl ])}/bin/python -u ${voiceAudioSource}/voice_audio.py";
+        Restart = "on-failure";
+        RestartSec = 1;
+        Slice = "voice.slice";
+        RuntimeDirectory = "assist-night-audio";
+        RuntimeDirectoryPreserve = "restart";
+        TimeoutStartSec = 8;
+        TimeoutStopSec = 5;
+      };
+    };
+  };
 }

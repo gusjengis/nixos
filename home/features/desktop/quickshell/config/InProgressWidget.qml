@@ -34,12 +34,15 @@ Scope {
         contextId: root.contextId
     }
 
-    IpcHandler {
-        target: "contextWork"
-        function toggle(): void {
+    GlobalShortcut {
+        appid: "quickshell"
+        name: "contextWork"
+        description: "Hold to Show Context Work Widget"
+        onPressed: {
             const monitor = Hyprland.focusedMonitor;
-            if (monitor) workVisibility.toggle(monitor.name);
+            if (monitor) workVisibility.press(monitor.name);
         }
+        onReleased: workVisibility.release()
     }
 
     InProgressModel {

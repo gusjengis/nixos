@@ -479,7 +479,7 @@ context means no note, with no fallback to the central vault.
 
 `context-notes capture` accepts JSON `{ "body": "..." }` with an explicit
 `--context UUID`. It saves immediately under a unique temporary title, then asks
-Omega's `qwen3.8:27b` for a title in a detached worker. Naming preserves note bytes,
+Omega's `qwen4:35b-a3b` for a title in a detached worker. Naming preserves note bytes,
 never replaces an existing filename, and skips notes manually edited or renamed.
 An unavailable model leaves the temporary note intact.
 
@@ -523,15 +523,12 @@ Obsidian observes an already-recorded transition without duplicating it.
 The bottom-right QuickShell desktop widget displays the active saved context's
 Todo cards above In-Progress cards, refreshing every five seconds. It grows to
 fit the board up to available screen height, without a fixed row/560px cap.
-`Super+Shift+K` toggles it on the focused monitor for the current saved context.
-Visibility defaults to shown; per-monitor overrides are persisted by connector name
-as `work_widget_monitors` in that context's `.context/context.json`, alongside its
-synced configuration. Monitors without overrides inherit the existing
-`work_widget_visible` default. It survives context
-switches, QuickShell restarts and reboot. Runtime-only sessions do not change
-another context's preference. Writes use `contextctl toggle-work-widget UUID --monitor NAME`
-under the context mutation lock; rapid toggles queue their original context IDs
-and monitor names. Missing monitor focus does not change any preference.
+Hold `Super+Shift+K` to show it on the focused monitor. Releasing K or either
+modifier hides it. Visibility defaults to hidden for every context; context
+switches, QuickShell restarts and reboot reset it to hidden. Old
+`work_widget_visible` and `work_widget_monitors` metadata is ignored by the widget.
+The Hyprland global-shortcut protocol delivers ordered press/release events;
+showing the widget never writes context metadata. Missing monitor focus shows nothing.
 It lives on the top layer,
 reserves no workspace space, and follows workspace switches above application windows.
 Long lists scroll, initially positioned at the active-work end; In-Progress cards

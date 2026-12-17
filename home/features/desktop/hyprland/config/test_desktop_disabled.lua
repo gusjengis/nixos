@@ -9,7 +9,7 @@ package.preload["context-terminals"] = function()
 	error("Disabled contexts must not load terminal restoration")
 end
 
-local binds, startup, launched, dispatches = {}, {}, {}, {}
+local binds, bind_flags, startup, launched, dispatches = {}, {}, {}, {}, {}
 local selected
 local function dispatchers(path)
 	return setmetatable({}, {
@@ -23,8 +23,9 @@ local function dispatchers(path)
 end
 hl = {
 	dsp = dispatchers("dsp"),
-	bind = function(keys, action)
+	bind = function(keys, action, flags)
 		binds[keys] = action
+		bind_flags[keys] = flags or {}
 	end,
 	window_rule = function() end,
 	on = function(event, callback)
@@ -70,6 +71,14 @@ package.loaded["desktop-features"] = { contexts = true, personal = false, develo
 package.loaded.sessions = {}
 package.loaded.keybinds = nil
 require("keybinds")
+assert(binds["SUPER + SHIFT + K"].kind == "dsp.global")
+assert(binds["SUPER + SHIFT + K"].value == "quickshell:contextWork")
+assert(not bind_flags["SUPER + SHIFT + K"].release and not bind_flags["SUPER + SHIFT + K"]["repeat"])
+for _, key in ipairs({ "K", "Super_L", "Super_R", "Shift_L", "Shift_R" }) do
+	assert(binds[key].kind == "dsp.global" and binds[key].value == "quickshell:contextWork")
+	assert(bind_flags[key].release and bind_flags[key].ignore_mods and bind_flags[key].non_consuming)
+end
+print("PASS: Kanban hold uses ordered global shortcut events; K and modifier releases hide without consuming input")
 assert(binds["SUPER + CTRL + ALT + SHIFT + R"].value == "systemctl reboot")
 assert(binds["SUPER + CTRL + ALT + SHIFT + S"].value == "systemctl poweroff")
 assert(binds["SUPER + CTRL + ALT + SHIFT + E"].value == "context-session-exit")

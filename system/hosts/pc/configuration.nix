@@ -21,6 +21,13 @@ in
 
   # Vial keyboard only ever gets plugged into this machine.
   vial.enable = true;
+  # Keep the voice/audio user manager alive without a graphical login. Static
+  # audio access avoids depending on logind's active-seat device ACLs.
+  users.users.gusjengis = {
+    linger = true;
+    extraGroups = [ "audio" ];
+  };
+  sessionSchedule.voiceAudio = true;
   networking.networkmanager.wifi.backend = "iwd";
   networking.networkmanager.wifi.powersave = false;
   networking.wireless.iwd.settings.Settings.AutoConnect = false;

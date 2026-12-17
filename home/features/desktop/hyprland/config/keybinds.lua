@@ -54,7 +54,13 @@ bind("SUPER + V", hl.dsp.window.float(), "Toggle Floating")
 bind("SUPER + W", hl.dsp.exec_cmd("qs ipc call wallpaper toggle"), "Wallpaper Picker")
 bind("SUPER + R", hl.dsp.exec_cmd("qs ipc call bar toggle"), "Toggle Status Bar")
 if features.contexts then
-	bind("SUPER + SHIFT + K", hl.dsp.exec_cmd("qs ipc call contextWork toggle"), "Toggle Context Work Widget")
+	bind("SUPER + SHIFT + K", hl.dsp.global("quickshell:contextWork"), "Hold to Show Context Work Widget")
+	hl.bind("K", hl.dsp.global("quickshell:contextWork"), { release = true, ignore_mods = true, non_consuming = true })
+	-- End the hold even when a modifier is released before K. Protocol events
+	-- preserve press/release order without spawning competing IPC processes.
+	for _, key in ipairs({ "Super_L", "Super_R", "Shift_L", "Shift_R" }) do
+		hl.bind(key, hl.dsp.global("quickshell:contextWork"), { release = true, ignore_mods = true, non_consuming = true })
+	end
 end
 bind("SUPER + J", hl.dsp.layout("togglesplit"), "Rotate Split")
 

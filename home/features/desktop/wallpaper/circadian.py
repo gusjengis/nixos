@@ -1,6 +1,7 @@
 """Mirror HA's retained virtual day, keeping the last schedule offline."""
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import subprocess as sp
@@ -25,9 +26,23 @@ def parse(text):
                 0 < data[p+'_gain'] <= 100 and 1000 <= data[p+'_kelvin'] <= 6500
                 for p in ('day','night')):
             raise ValueError('invalid display settings')
+        override = data.get('override', {})
+        if not isinstance(override, dict) or any(
+                type(override.get(k, 0)) not in (int, float)
+                or not math.isfinite(override.get(k, 0)) for k in ('offset', 'expires')):
+            raise ValueError('invalid time override')
+        if abs(override.get('offset', 0)) > 86400:
+            raise ValueError('invalid time offset')
     except (KeyError, TypeError) as exc:
         raise ValueError('invalid schedule') from exc
     return rise.hour*3600 + rise.minute*60 + rise.second, span, data
+
+
+def lighting_seconds(now, data):
+    """Only appearance uses virtual time; an offline cache cannot extend expiry."""
+    override = data.get('override', {})
+    offset = override.get('offset', 0) if override.get('expires', 0) > now.timestamp() else 0
+    return (now.hour*3600 + now.minute*60 + now.second + offset) % 86400
 
 
 def target(now, rise, span, data):
@@ -86,7 +101,8 @@ def main():
             changed.clear()
             if cache.exists():
                 now = datetime.now()
-                current = target(now.hour*3600+now.minute*60+now.second, *parse(cache.read_text()))
+                rise, span, data = parse(cache.read_text())
+                current = target(lighting_seconds(now, data), rise, span, data)
                 if current != previous:
                     phase, kelvin, gain = current
                     if not previous or previous[0] != phase:

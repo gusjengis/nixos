@@ -1,0 +1,39 @@
+--- a/module.nix
++++ b/module.nix
+@@ -42,7 +42,11 @@
+ 
+     if [ -s ${stateDir}/audio ]; then
+       while IFS=' ' read -r uid user was_muted; do
+-        if [ "$was_muted" = 0 ]; then
++        if [ "$was_muted" = voice ]; then
++          ${pkgs.util-linux}/bin/runuser -u "$user" -- \
++            ${pkgs.coreutils}/bin/env XDG_RUNTIME_DIR="/run/user/$uid" \
++              ${pkgs.systemd}/bin/systemctl --user stop assist-night-audio.service
++        elif [ "$was_muted" = 0 ]; then
+           ${pkgs.util-linux}/bin/runuser -u "$user" -- \
+             ${pkgs.coreutils}/bin/env XDG_RUNTIME_DIR="/run/user/$uid" \
+               ${pkgs.wireplumber}/bin/wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 \
+@@ -214,6 +218,14 @@
+-              ${pkgs.playerctl}/bin/playerctl --all-players --no-messages pause \
++              ${pkgs.playerctl}/bin/playerctl --all-players ${lib.optionalString config.sessionSchedule.voiceAudio "--ignore-player=Sendspin"} --no-messages pause \
+               >/dev/null 2>&1 || true
+ 
++          # Voice uses the same hardware, so mute other streams rather than
++          # the entire sink. If the guard cannot start, retain the safe default.
++          if ${lib.boolToString config.sessionSchedule.voiceAudio} && \
++            ${pkgs.coreutils}/bin/timeout 10 ${pkgs.util-linux}/bin/runuser -u "$user" -- \
++              ${pkgs.coreutils}/bin/env XDG_RUNTIME_DIR="/run/user/$uid" \
++                ${pkgs.systemd}/bin/systemctl --user start assist-night-audio.service; then
++            printf '%s %s voice\n' "$uid" "$user" >> ${stateDir}/audio
++          else
+           was_muted=0
+           if ${pkgs.coreutils}/bin/timeout 5 ${pkgs.util-linux}/bin/runuser -u "$user" -- \
+             ${pkgs.coreutils}/bin/env XDG_RUNTIME_DIR="/run/user/$uid" \
+@@ -226,6 +238,7 @@
+             ${pkgs.coreutils}/bin/env XDG_RUNTIME_DIR="/run/user/$uid" \
+               ${pkgs.wireplumber}/bin/wpctl set-mute @DEFAULT_AUDIO_SINK@ 1 \
+               >/dev/null 2>&1 || true
++          fi
+ 
+           # See the note on the matching dpms-on call above.
+           ${pkgs.util-linux}/bin/runuser -u "$user" -- \

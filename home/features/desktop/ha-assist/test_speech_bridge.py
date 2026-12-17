@@ -9,6 +9,40 @@ from wyoming.error import Error
 import speech_bridge as bridge
 
 
+class TranscriptTests(unittest.TestCase):
+    def test_leading_alexa_is_removed(self):
+        for text in ('Alexa turn on the lights', 'Alexa, turn on the lights',
+                     ' ALEXA: turn on the lights ', 'alexa. turn on the lights',
+                     'Alexa! Turn on the lights', 'Alexa—turn on the lights'):
+            with self.subTest(text=text):
+                self.assertEqual(bridge.clean_transcript(text).lower(), 'turn on the lights')
+
+    def test_speech_before_wake_word_is_removed(self):
+        for text in ('Oh Alexa, what time is it?', 'Well, ALEXA: what time is it?',
+                     'a few earlier words. Alexa—what time is it?',
+                     'Ask Alexa what time is it?'):
+            with self.subTest(text=text):
+                self.assertEqual(bridge.clean_transcript(text), 'what time is it?')
+
+    def test_text_without_standalone_wake_word_is_preserved(self):
+        for text in ('Turn on the lights',
+                     'Alexandra turn on the lights', 'Alexas lights',
+                     "Alexa's volume is too loud", 'Alexa-enabled lights',
+                     'NotAlexa, what time is it?', 'non-Alexa lights',
+                     'my_alexa lights'):
+            with self.subTest(text=text):
+                self.assertEqual(bridge.clean_transcript(text), text)
+
+    def test_empty_and_wake_only_transcripts(self):
+        for text in ('', '   ', 'Alexa', 'Alexa,', ' ALEXA! ', 'Oh Alexa!'):
+            with self.subTest(text=text):
+                self.assertEqual(bridge.clean_transcript(text), '')
+
+    def test_only_one_leading_occurrence_is_removed(self):
+        self.assertEqual(bridge.clean_transcript('Alexa, ask Alexa to stop'), 'ask Alexa to stop')
+        self.assertEqual(bridge.clean_transcript('Oh Alexa, ask Alexa to stop'), 'ask Alexa to stop')
+
+
 class SpeechBridgeTests(unittest.IsolatedAsyncioTestCase):
     def handler(self):
         handler = bridge.Handler(None, None)
@@ -38,7 +72,7 @@ class SpeechBridgeTests(unittest.IsolatedAsyncioTestCase):
         await handler.handle_event(AudioStart(rate=16000, width=2, channels=1).event())
         await handler.handle_event(AudioChunk(rate=16000, width=2, channels=1, audio=b'\x00\x00' * 100).event())
         response = MagicMock()
-        response.json = AsyncMock(return_value={'text': ' airflow '})
+        response.json = AsyncMock(return_value={'text': ' Oh Alexa, airflow '})
         response_context = MagicMock()
         response_context.__aenter__ = AsyncMock(return_value=response)
         session = MagicMock()

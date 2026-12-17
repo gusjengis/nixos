@@ -70,12 +70,12 @@
       }
     },
     "ollama-omega": {
-      "name": "Ollama (omega)",
+      "name": "Omega (llama.cpp / Ollama)",
       "package": "@opencode/ai/providers/openai-compatible",
       "settings": { "baseURL": "http://omega.tail29bd65.ts.net:11434/v1" },
       "models": {
-        "qwen3.8:27b": {
-          "name": "Qwen3.8 27B (omega)",
+        "qwen4:35b-a3b": {
+          "name": "Qwen4 35B A3B (omega)",
           "capabilities": { "tools": true, "input": ["text", "image"], "output": ["text"] },
           "limit": { "context": 65536, "output": 65536 }
         },

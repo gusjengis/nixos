@@ -568,7 +568,7 @@ def main():
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--extract-module", type=Path, required=True)
     parser.add_argument("--ollama-url", default="http://127.0.0.1:11434/api/chat")
-    parser.add_argument("--model", default="qwen3.8:27b")
+    parser.add_argument("--model", default="qwen4:35b-a3b")
     parser.add_argument("--review-context", default="Note processing")
     parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--session", action="append")

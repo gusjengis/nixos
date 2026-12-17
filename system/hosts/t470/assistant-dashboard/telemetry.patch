@@ -1,0 +1,28 @@
+--- components/conversation/chat_log.py
++++ components/conversation/chat_log.py
+@@ -590,6 +590,11 @@
+         async for delta in stream:
+             LOGGER.debug("Received delta: %s", delta)
+ 
++            _async_notify_subscribers(
++                self.hass, self.conversation_id, "delta",
++                {"delta": {k: v for k, v in delta.items()
++                           if k in ("role", "content", "tool_calls")}},
++            )
+             # Indicates update to current message
+             if "role" not in delta:
+                 # ToolResultContentDeltaDict will always have a role
+--- components/assist_pipeline/run.py
++++ components/assist_pipeline/run.py
+@@ -174,6 +174,11 @@
+     def process_event(self, event: PipelineEvent) -> None:
+         """Log an event and call the listener."""
+         self.event_callback(event)
++        from homeassistant.helpers.dispatcher import async_dispatcher_send
++        async_dispatcher_send(
++            self.hass, "assistant_dashboard_pipeline", self.id,
++            self.satellite_id, event,
++        )
+         pipeline_data = self.hass.data[KEY_ASSIST_PIPELINE]
+         if self.id not in pipeline_data.pipeline_debug[self.pipeline.id]:
+             return

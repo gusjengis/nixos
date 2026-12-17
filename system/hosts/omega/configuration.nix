@@ -7,6 +7,7 @@
     ./nix_build_farm_server.nix
     ./wallpaper_fetch.nix
     ./notes.nix
+    ./qwen.nix
   ];
 
   system.stateVersion = "25.11";
@@ -34,17 +35,9 @@
   # the Supernote OCR on alpha and the note normalizer (notes.nix) use it too,
   # so this has to be the box with the 24 GB card on it.
   #
-  # One chat model for every caller: qwen3.8:27b reads images as well as text,
-  # and at 18 GB it is the largest Qwen that fits the card with room for its
-  # cache. A second resident chat model would not fit beside it.
+  # Keep Ollama available locally for non-Qwen models and embeddings.
   ollama.enable = true;
-  ollama.models = [ "qwen3.8:27b" ];
-  ollama.preload = "qwen3.8:27b";
-  # Only 16 of qwen3.8's 65 layers carry a KV cache: ~64 KiB/token at f16, plus
-  # ~4 KiB/token for the speculative draft head. The old 48k cap left the GPU
-  # room for the retrieval embedder; that embedder is gone now, so the freed
-  # ~1.5 GB grows the cache to 64k with headroom to spare.
-  ollama.contextLength = 65536;
+  ollama.port = 11435;
 
   repo.networkmanager.enable = true;
   tailscale.enable = true;

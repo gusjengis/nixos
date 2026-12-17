@@ -2,6 +2,7 @@
 import asyncio
 import io
 import logging
+import re
 import wave
 
 import aiohttp
@@ -14,12 +15,20 @@ from wyoming.server import AsyncEventHandler, AsyncServer
 LOG = logging.getLogger(__name__)
 MAX_AUDIO_BYTES = 16000 * 2 * 60  # One minute; bound each client's audio buffer.
 ATTRIBUTION = Attribution(name="NVIDIA", url="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3")
+WAKE_WORD = re.compile(r"(?<![\w’'-])alexa(?=$|[\s,.:;!?—–])[\s,.:;!?—–-]*", re.IGNORECASE)
 INFO = Info(asr=[AsrProgram(
     name="parakeet", attribution=ATTRIBUTION, installed=True,
     description="Alpha Parakeet V3", version="1",
     models=[AsrModel(name="parakeet-tdt-0.6b-v3", attribution=ATTRIBUTION,
                      installed=True, description="Parakeet V3", version="3", languages=["en"])],
 )])
+
+
+def clean_transcript(text):
+    """Discard pre-roll through the first standalone Alexa, keeping its command."""
+    text = text.strip()
+    wake = WAKE_WORD.search(text)
+    return text[wake.end():].strip() if wake else text
 
 
 class Handler(AsyncEventHandler):
@@ -65,7 +74,7 @@ class Handler(AsyncEventHandler):
                     async with session.post("http://alpha:8765/transcribe", data=form) as response:
                         response.raise_for_status()
                         result = await response.json()
-                await self.write_event(Transcript(text=result["text"].strip(), language="en").event())
+                await self.write_event(Transcript(text=clean_transcript(result["text"]), language="en").event())
                 LOG.info("Transcription completed")
             except (aiohttp.ClientError, TimeoutError, KeyError, ValueError):
                 LOG.exception("Parakeet transcription failed")

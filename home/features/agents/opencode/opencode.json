@@ -77,13 +77,13 @@
     },
     "ollama-omega": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Ollama (omega)",
+      "name": "Omega (llama.cpp / Ollama)",
       "options": {
         "baseURL": "http://omega.tail29bd65.ts.net:11434/v1"
       },
       "models": {
-        "qwen3.8:27b": {
-          "name": "Qwen3.8 27B (omega)",
+        "qwen4:35b-a3b": {
+          "name": "Qwen4 35B A3B (omega)",
           "attachment": true,
           "modalities": {
             "input": ["text", "image"],

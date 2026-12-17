@@ -1,0 +1,42 @@
+import copy
+from datetime import datetime, timedelta, timezone
+import json
+import unittest
+
+from circadian import lighting_seconds, parse, target
+
+
+class CircadianTimeTest(unittest.TestCase):
+    def setUp(self):
+        self.now = datetime(2026, 12, 17, 22, 0, tzinfo=timezone.utc)
+        self.data = dict(rise='07:45:00', sunset='20:15:00', transition=60,
+                         golden=60, dawn=30, dusk=60, day_gain=100, night_gain=70,
+                         day_kelvin=6500, night_kelvin=4500)
+
+    def test_legacy_schedule_unchanged(self):
+        self.assertEqual(lighting_seconds(self.now, self.data), 22*3600)
+        self.assertEqual(target(22*3600, *parse(json.dumps(self.data))), ('night', 4500, 70))
+
+    def test_advances_and_expires_without_network(self):
+        self.data['override'] = dict(offset=-5*3600, expires=(self.now+timedelta(minutes=15)).timestamp())
+        self.assertEqual(lighting_seconds(self.now, self.data), 17*3600)
+        self.assertEqual(lighting_seconds(self.now+timedelta(minutes=10), self.data), 17*3600+600)
+        self.assertEqual(lighting_seconds(self.now+timedelta(minutes=15), self.data), 22*3600+900)
+        self.assertEqual(target(lighting_seconds(self.now, self.data), *parse(json.dumps(self.data))), ('day', 6500, 100))
+
+    def test_midnight_wrap_and_restore(self):
+        self.data['override'] = dict(offset=3*3600, expires=self.now.timestamp()+900)
+        self.assertEqual(lighting_seconds(self.now, self.data), 3600)
+        self.data['override'] = {}
+        self.assertEqual(lighting_seconds(self.now, self.data), 22*3600)
+
+    def test_rejects_corrupt_override(self):
+        for override in (None, [], {'offset': '5'}, {'expires': float('nan')}, {'offset': 90000}):
+            data = copy.deepcopy(self.data)
+            data['override'] = override
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                parse(json.dumps(data))
+
+
+if __name__ == '__main__':
+    unittest.main()

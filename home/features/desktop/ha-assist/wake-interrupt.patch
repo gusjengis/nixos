@@ -1,0 +1,79 @@
+--- a/linux_voice_assistant/__main__.py
++++ b/linux_voice_assistant/__main__.py
+@@ -1010,7 +1010,7 @@
+                     micro_inputs.clear()
+                     micro_inputs.extend(micro_features.process_streaming(audio_chunk))
+ 
+-                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or satellite.pipeline.active, wake_word_running)
++                    wake_word_running = gate_wake_words(wake_words, oww_features, satellite is None or getattr(satellite.pipeline, "wake_word_blocked", satellite.pipeline.active), wake_word_running)
+                     if wake_word_running and satellite is not None:
+                         if has_oww:
+                             assert oww_features is not None
+--- a/linux_voice_assistant/pipeline/standard.py
++++ b/linux_voice_assistant/pipeline/standard.py
+@@ -124,6 +124,7 @@
+         self._follow_up_pending = False
+         # A sound plays and listening starts in its done callback (wake or follow-up sound).
+         self._listening_pending = False
++        self._reply_playing = False
+ 
+     @property
+     def active(self) -> bool:
+@@ -131,6 +132,11 @@
+         return self._pipeline_active
+ 
+     @property
++    def wake_word_blocked(self) -> bool:
++        """Keep wake detection available during spoken replies for barge-in."""
++        return self.active and (not self._reply_playing or self._run_requested)
++
++    @property
+     def announcing(self) -> bool:
+         """True while a voice announcement of Home Assistant plays."""
+         return self._announce_ducking
+@@ -253,6 +259,7 @@
+         self._wake_word_phrase = ""
+ 
+         self._announce_ducking = True
++        self._reply_playing = True
+         self.duck(owner="announce")
+         self._emit(LVAEvent.TTS_SPEAKING)
+         self.state.tts_player.play(urls, done_callback=self._tts_finished)
+@@ -292,6 +299,13 @@
+             # Don't respond to wake words when muted (voice_assistant.stop behavior)
+             return
+ 
++        if self._reply_playing and not self._run_requested:
++            _LOGGER.info("Interrupting spoken reply with wake word")
++            # Stopping playback normally preserves a follow-up question. Barge-in
++            # replaces it with a fresh wake-triggered request instead.
++            self._continue_conversation = False
++            self.stop_listening()
++
+         if self._pipeline_active:
+             _LOGGER.debug("Ignoring wake word - pipeline already active")
+             return
+@@ -366,6 +380,7 @@
+             return
+ 
+         self._tts_played = True
++        self._reply_playing = True
+         _LOGGER.debug("Playing TTS response: %s", self._tts_url)
+ 
+         self.state.stop_word_requests.request(_STOP_WORD_OWNER, self.stop_listening)
+@@ -408,6 +423,7 @@
+     def reset(self) -> None:
+         """Forget the conversation of a connection that was lost. Playback and ducking are left to :meth:`end_after_last_disconnect`."""
+         self._is_streaming_audio = False
++        self._reply_playing = False
+         self._tts_url = None
+         self._tts_played = False
+         self._continue_conversation = False
+@@ -465,6 +481,7 @@
+         Clean up after playback ended or the pipeline finished, then continue the conversation or go idle.
+         :param pipeline_ended: True if the pipeline ended without a spoken reply, which plays the pipeline ended sound.
+         """
++        self._reply_playing = False
+         self._pipeline_active = False
+         self.state.stop_word_requests.release(_STOP_WORD_OWNER)
+         self._connection.send_messages([VoiceAssistantAnnounceFinished()])

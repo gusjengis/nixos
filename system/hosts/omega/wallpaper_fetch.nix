@@ -112,7 +112,8 @@ let
       export WALLPAPER_CACHE_DIR=${cacheDir}
       export MARGIN=${toString cfg.margin}
       export LABEL_BUDGET=${toString cfg.labelBudgetMinutes}
-      export OLLAMA_URL=http://127.0.0.1:${toString config.ollama.port}
+      export OLLAMA_URL=http://127.0.0.1:11434
+      export SUN_MODEL=qwen4:35b-a3b
       export WALLPAPER_LFS_STORE=${config.services.forgejo.lfs.contentDir}
 
       if [ ! -d ${repoDir}/.git ]; then

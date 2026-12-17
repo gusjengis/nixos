@@ -1,0 +1,112 @@
+--- a/linux_voice_assistant/pipeline/standard.py
++++ b/linux_voice_assistant/pipeline/standard.py
+@@ -34,6 +34,7 @@
+ from ..peripheral_api import LVAEvent
+ from ..wake_word.detection import has_active_wake_word
+ from ..wake_word.names import name_for_wake_word_id
++from ..wake_word_audio import AudioChunk, audio_messages, buffer_wake_word_audio, take_wake_word_audio
+ from .interface import MessageSender
+ 
+ _LOGGER = logging.getLogger(__name__)
+@@ -125,6 +126,8 @@
+         # A sound plays and listening starts in its done callback (wake or follow-up sound).
+         self._listening_pending = False
+         self._reply_playing = False
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
+ 
+     @property
+     def active(self) -> bool:
+@@ -275,6 +278,12 @@
+         :param audio_chunk: Channel 0 after LVA's processing (``data``).
+         :param audio_chunk_2: Channel 0 before LVA's processing (``data2``), None if not available.
+         """
++        buffering = not self.state.muted and not self._is_streaming_audio and (
++            not self.wake_word_blocked or (self._listening_pending and self._replay_wake_audio)
++        )
++        self._wake_word_audio = buffer_wake_word_audio(
++            self._wake_word_audio, AudioChunk(audio_chunk, audio_chunk_2 if audio_chunk_2 is not None else audio_chunk), buffering
++        )
+         if not self._is_streaming_audio or self.state.muted:
+             return
+         use_data2 = _HAS_AUDIO_DATA2 and audio_chunk_2 is not None
+@@ -299,6 +308,9 @@
+             # Don't respond to wake words when muted (voice_assistant.stop behavior)
+             return
+ 
++        # A barge-in stops the old reply and clears its state. Keep only the
++        # current rolling pre-roll, which includes this detection's audio block.
++        wake_audio = self._wake_word_audio
+         if self._reply_playing and not self._run_requested:
+             _LOGGER.info("Interrupting spoken reply with wake word")
+             # Stopping playback normally preserves a follow-up question. Barge-in
+@@ -310,6 +322,8 @@
+             _LOGGER.debug("Ignoring wake word - pipeline already active")
+             return
+ 
++        self._wake_word_audio = wake_audio
++        self._replay_wake_audio = True
+         # Home Assistant compares the phrase with the name in its wake word selection to choose the pipeline
+         wake_word_phrase = name_for_wake_word_id(detection.wake_word_id, self.state.available_wake_words) if detection is not None else wake_word.wake_word  # type: ignore[union-attr]
+         _LOGGER.debug("Detected wake word: %s", wake_word_phrase)
+@@ -337,6 +351,8 @@
+             return
+ 
+         _LOGGER.debug("Button start_listening triggered")
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
+         self._pipeline_active = True
+         self._begin_conversation("")
+ 
+@@ -349,6 +365,8 @@
+         follow-up question and while a sound plays before listening, the assistant does not listen. These stops end with the
+         pipeline ended sound.
+         """
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
+         stop = PipelineStop.for_phase(
+             run_requested=self._run_requested and self._pipeline_active,
+             reply_started=self._tts_played,
+@@ -418,11 +436,15 @@
+     def mute(self) -> None:
+         """Stop streaming and stop the assistant player because the microphone was muted (voice_assistant.stop behavior)."""
+         self._is_streaming_audio = False
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
+         self.state.tts_player.stop()
+ 
+     def reset(self) -> None:
+         """Forget the conversation of a connection that was lost. Playback and ducking are left to :meth:`end_after_last_disconnect`."""
+         self._is_streaming_audio = False
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
+         self._reply_playing = False
+         self._tts_url = None
+         self._tts_played = False
+@@ -482,6 +504,8 @@
+         :param pipeline_ended: True if the pipeline ended without a spoken reply, which plays the pipeline ended sound.
+         """
+         self._reply_playing = False
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
+         self._pipeline_active = False
+         self.state.stop_word_requests.release(_STOP_WORD_OWNER)
+         self._connection.send_messages([VoiceAssistantAnnounceFinished()])
+@@ -588,7 +612,16 @@
+         Ask Home Assistant to start a run and stream the microphone to it.
+         :param wake_word_phrase: Name of the wake word that started the conversation, empty if none did.
+         """
+-        self._connection.send_messages([_pipeline_start_request(wake_word_phrase)])
++        messages = [_pipeline_start_request(wake_word_phrase)]
++        if self._replay_wake_audio and not self.state.muted:
++            audio = take_wake_word_audio(self._wake_word_audio, wake_word_phrase)
++            if audio is not None:
++                # Ordinary STT audio, not verification audio: HA must not skip it.
++                messages.extend(audio_messages(audio))
++                _LOGGER.info("Prepending %.0f ms of microphone audio for %s", len(audio.data) / 32, wake_word_phrase)
++        self._wake_word_audio = ()
++        self._replay_wake_audio = False
++        self._connection.send_messages(messages)
+         self._run_requested = True
+         self._is_streaming_audio = True
+ 

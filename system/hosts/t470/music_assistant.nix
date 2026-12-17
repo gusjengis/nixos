@@ -21,6 +21,16 @@ let
     hash = "sha256-vsmDJ26sfthxktA7DCaC7Qit3GtkRgK/HZA/TfrFgWQ=";
   };
 
+  wholeLibrary = pkgs.runCommand "ma-whole-library" {
+    nativeBuildInputs = [ pkgs.patch ];
+  } ''
+    mkdir -p "$out/music" "$out/player_queues"
+    cp ${musicAssistantFork}/music_assistant/controllers/music/controller.py "$out/music/controller.py"
+    cp ${musicAssistantFork}/music_assistant/controllers/player_queues/media_resolver.py "$out/player_queues/media_resolver.py"
+    chmod -R u+w "$out"
+    patch --fuzz=0 -d "$out" -p1 < ${./ma-library/whole-library.patch}
+  '';
+
   frontendSrc = pkgs.fetchFromGitHub {
     owner = "gusjengis";
     repo = "frontend";
@@ -69,7 +79,9 @@ let
   serverPackage = "${sitePackages}/music_assistant";
   serverMounts = [
     "-v ${musicAssistantFork}/music_assistant/constants.py:${serverPackage}/constants.py:ro"
-    "-v ${musicAssistantFork}/music_assistant/controllers/music/controller.py:${serverPackage}/controllers/music/controller.py:ro"
+    "-v ${wholeLibrary}/music/controller.py:${serverPackage}/controllers/music/controller.py:ro"
+    "-v ${wholeLibrary}/player_queues/media_resolver.py:${serverPackage}/controllers/player_queues/media_resolver.py:ro"
+    "-v ${./ma-library/collection_tracks.py}:${serverPackage}/helpers/collection_tracks.py:ro"
     "-v ${musicAssistantFork}/music_assistant/controllers/player_queues/controller.py:${serverPackage}/controllers/player_queues/controller.py:ro"
     "-v ${musicAssistantFork}/music_assistant/controllers/player_queues/queue_loader.py:${serverPackage}/controllers/player_queues/queue_loader.py:ro"
     "-v ${musicAssistantFork}/music_assistant/helpers/uri.py:${serverPackage}/helpers/uri.py:ro"

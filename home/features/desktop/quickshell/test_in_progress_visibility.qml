@@ -12,51 +12,44 @@ ShellRoot {
     }
     Component.onCompleted: {
         try {
-            DesktopSessions.contextCatalog = { active_context: "first", contexts: [
-                {id: "first", work_widget_visible: false}, {id: "second"}
-            ]};
-            check(!visibility.shownOn("eDP-1"), "Hidden context must restore its preference");
+            const contexts = [
+                {id: "first", work_widget_visible: true, work_widget_monitors: {"eDP-1": true}},
+                {id: "second"}
+            ];
+            DesktopSessions.contextCatalog = {active_context: "first", contexts: contexts};
+            check(!visibility.shownOn("eDP-1"), "Old visible preferences must not restore the widget");
+            visibility.press("eDP-1");
+            check(visibility.shownOn("eDP-1"), "Press must show the focused monitor");
+            check(!visibility.shownOn("DP-1"), "Hold must not show other monitors");
+            visibility.press("DP-1");
+            check(visibility.shownOn("eDP-1"), "Repeated press must keep the original monitor");
+            DesktopSessions.contextCatalog = {active_context: "first", contexts: contexts};
+            check(visibility.shownOn("eDP-1"), "Catalog refresh must preserve an active hold");
             const restored = restoredVisibility.createObject(root);
-            check(!restored.shownOn("eDP-1"), "New widget instance must restore catalog preference");
+            check(!restored.shownOn("eDP-1"), "New widget instance must start hidden even during a hold");
             restored.destroy();
-            visibility.toggle("eDP-1");
-            visibility.toggle("DP-1");
-            DesktopSessions.contextCatalog = { active_context: "second", contexts: [
-                {id: "first", work_widget_visible: false}, {id: "second"}
-            ]};
-            check(visibility.shownOn("eDP-1"), "Other contexts default to visible");
-            visibility.toggle("DP-1");
-            DesktopSessions.contextCatalog = { active_context: "first", contexts: [
-                {id: "first", work_widget_visible: false}, {id: "second"}
-            ]};
-            check(!visibility.shownOn("eDP-1"), "Returning to hidden context restores visibility");
-            DesktopSessions.contextCatalog = { active_context: "first", contexts: [
-                {id: "first", work_widget_visible: true, work_widget_monitors: {"eDP-1": false}}, {id: "second"}
-            ]};
-            check(!visibility.shownOn("eDP-1"), "Monitor override hides only its screen");
-            check(visibility.shownOn("DP-1"), "Other monitor remains visible");
-            check(visibility.shownOn("new-monitor"), "New monitor inherits context default");
-            visibility.toggle(""); // Unknown focus must not enqueue a write.
-            DesktopSessions.contextCatalog = { active_context: "", contexts: [] };
-            visibility.toggle("DP-1"); // No saved owner must not enqueue a write.
+            visibility.release();
+            check(!visibility.shownOn("eDP-1"), "Release must hide immediately");
+            DesktopSessions.contextCatalog = {active_context: "first", contexts: contexts};
+            check(!visibility.shownOn("eDP-1"), "Catalog refresh must not resurrect a released widget");
+            visibility.release();
+            visibility.press("");
+            check(!visibility.shownOn(""), "Unknown focus must not show the widget");
+            visibility.press("eDP-1");
+            DesktopSessions.contextCatalog = {active_context: "second", contexts: contexts};
+            check(!visibility.shownOn("eDP-1"), "Context switch must cancel the hold");
+            visibility.press("DP-1");
+            check(visibility.shownOn("DP-1"), "Contexts without preferences can be shown while held");
+            visibility.release();
+            DesktopSessions.contextCatalog = {active_context: "first", contexts: contexts};
+            check(!visibility.shownOn("eDP-1"), "Returning to a context must stay hidden");
+            DesktopSessions.contextCatalog = {active_context: "", contexts: []};
+            visibility.press("DP-1");
+            check(!visibility.shownOn("DP-1"), "Runtime-only context must stay hidden");
+            console.log("PASS: hold-to-show visibility");
         } catch (error) {
             console.error("FAILED:", error);
-            Qt.quit();
         }
-    }
-    Timer {
-        interval: 50
-        repeat: true
-        running: true
-        onTriggered: {
-            if (visibility.busy) return;
-            console.log("PASS: per-context visibility and queued owner isolation");
-            Qt.quit();
-        }
-    }
-    Timer {
-        interval: 10000
-        running: true
-        onTriggered: { console.error("FAILED: visibility timed out"); Qt.quit(); }
+        Qt.callLater(() => Qt.quit());
     }
 }

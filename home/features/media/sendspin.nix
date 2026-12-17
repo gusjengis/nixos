@@ -106,6 +106,26 @@ in
   config = lib.mkIf (config.desktopEnv.enable && config.personalDesktop.enable) {
     home.packages = [ sendspinPkg ];
 
+    # EasyEffects otherwise moves every new music stream into its desktop-owned
+    # graph, even when the stream explicitly requests a physical sink. Merge the
+    # exclusions into its own writable settings without replacing other prefs.
+    home.activation.smartSpeakerEffectsBypass = lib.mkIf config.assistSatellite.enable (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        settings="$HOME/.config/easyeffects/db/easyeffectsrc"
+        if [ -f "$settings" ]; then
+          blocklist="$(${pkgs.kdePackages.kconfig}/bin/kreadconfig6 --file "$settings" --group StreamOutputs --key blocklist)"
+          for item in sendspin-speaker home-assistant-voice org.sendspin.cli org.home-assistant.voice; do
+            case ",$blocklist," in
+              *",$item,"*) ;;
+              *) blocklist="''${blocklist:+$blocklist,}$item" ;;
+            esac
+          done
+          ${pkgs.kdePackages.kconfig}/bin/kwriteconfig6 --file "$settings" --group StreamOutputs --key blocklist "$blocklist"
+          ${pkgs.kdePackages.kconfig}/bin/kwriteconfig6 --file "$settings" --group Presets --key ignorePresetBlocklist true
+        fi
+      ''
+    );
+
     # Turns this machine into a real Sendspin playback target for Music
     # Assistant. Unlike the Chromium-wrapped MA web player, this registers a
     # proper, stable MPRIS player (aiosendspin-mpris, identity "Sendspin")
@@ -118,20 +138,31 @@ in
     systemd.user.services.sendspin = {
       Unit = {
         Description = "Sendspin audio player (Music Assistant playback target)";
-        After = [
-          "graphical-session.target"
-          "network-online.target"
-        ];
-        Wants = [ "network-online.target" ];
-        PartOf = [ "graphical-session.target" ];
+        After = [ "network-online.target" "pipewire-pulse.service" ];
+        Wants = [ "network-online.target" "pipewire-pulse.service" ];
       };
       Service = {
         Type = "simple";
-        ExecStart = "${lib.getExe sendspinWithNotifications} daemon --url ${massSendspinUrl}";
+        Slice = "voice.slice";
+        # PortAudio uses native PipeWire through ALSA, not PulseAudio. Tag that
+        # stream too, and bypass effects owned by the graphical login.
+        Environment = [
+          "PIPEWIRE_PROPS=${builtins.toJSON ({
+            "application.id" = "org.sendspin.cli";
+            "application.name" = "Sendspin";
+            "node.name" = "sendspin-speaker";
+            "state.restore-target" = false;
+          } // lib.optionalAttrs (config.assistSatellite.speaker != "") {
+            "target.object" = config.assistSatellite.speaker;
+          })}"
+        ];
+        # Keep remote/player mute separate from the desktop's hardware mute.
+        # MPRIS volume controls still operate on Sendspin's software gain.
+        ExecStart = "${lib.getExe sendspinWithNotifications} daemon --url ${massSendspinUrl} --hardware-volume false";
         Restart = "on-failure";
         RestartSec = 5;
       };
-      Install.WantedBy = [ "graphical-session.target" ];
+      Install.WantedBy = [ "default.target" ];
     };
   };
 }

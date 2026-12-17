@@ -60,9 +60,22 @@ def respond(audio):
     satellite = os.environ.get('ASSIST_SATELLITE')
     if satellite:
         context['satellite_id'] = satellite
-    response = post('conversation/process', agent_id='conversation.home_assistant',
-                    language='en', text=text, **context)['response']
-    reply = response['speech']['plain']['speech']
+    result = post('conversation/process', agent_id='conversation.home_assistant',
+                  language='en', text=text, **context)
+    # Only retry unmatched speech, never a partially executed device command.
+    if result['response'].get('data', {}).get('code') == 'no_intent_match':
+        agent = 'conversation.qwen4_35b_a3b'
+        result = post('conversation/process', agent_id=agent, language='en', text=text, **context)
+        while satellite and result.get('continue_conversation') and result.get('conversation_id'):
+            question = result['response']['speech']['plain']['speech']
+            answer = post('services/assist_satellite/ask_question?return_response',
+                          entity_id=satellite, question=question, preannounce=False)
+            text = (answer.get('service_response') or {}).get('sentence', '')
+            if not text or text.strip(' .!?').casefold() in ('stop', 'cancel', 'never mind', 'nevermind'):
+                return
+            result = post('conversation/process', agent_id=agent, language='en', text=text,
+                          conversation_id=result['conversation_id'], **context)
+    reply = result['response']['speech']['plain']['speech']
     if not reply:
         return
     if satellite:
