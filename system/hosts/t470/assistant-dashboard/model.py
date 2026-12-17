@@ -74,7 +74,8 @@ class Activity:
         item = self.record(key)
         item['satellite'] = satellite
         item['stage'] = event
-        item['events'] = (item['events'] + [dict(type=event, time=self.now())])[-40:]
+        if not item['events'] or item['events'][-1]['type'] != event:
+            item['events'] = (item['events'] + [dict(type=event, time=self.now())])[-40:]
         if event == 'intent-start':
             item['input'] = data.get('intent_input', '')[:12000]
             item['agent'] = data.get('engine')
