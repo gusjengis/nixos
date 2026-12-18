@@ -29,8 +29,8 @@ let
     text = ''
       exec python3 ${./note-normalize.py} \
         --vault ${lib.escapeShellArg vault} \
-        --ollama-url http://127.0.0.1:${toString config.ollama.port}/api/chat \
-        --model ${lib.escapeShellArg config.ollama.preload} \
+        --ollama-url http://127.0.0.1:11434/api/chat \
+        --model qwen4:35b-a3b \
         "$@"
     '';
   };
@@ -44,8 +44,8 @@ let
   extractArgs = ''
     --vault ${lib.escapeShellArg vault} \
     --state ${stateDir} \
-    --ollama http://127.0.0.1:${toString config.ollama.port} \
-    --model ${lib.escapeShellArg config.ollama.preload} \
+    --ollama http://127.0.0.1:11434 \
+    --model qwen4:35b-a3b \
     --matching-model ${matchingModel} \
     --retrieval-model ${retrievalModel} \
   '';
@@ -98,8 +98,8 @@ let
         --state ${sessionStateDir} \
         --lock ${stateDir}/lock \
         --extract-module ${./note-extract.py} \
-        --ollama-url http://127.0.0.1:${toString config.ollama.port}/api/chat \
-        --model ${lib.escapeShellArg config.ollama.preload} \
+        --ollama-url http://127.0.0.1:11434/api/chat \
+        --model qwen4:35b-a3b \
         --limit 5 \
         "$@"
     '';
@@ -115,8 +115,8 @@ let
         --lock ${stateDir}/lock \
         --extract-module ${./note-extract.py} \
         --key-file ${lib.escapeShellArg typesafeKey} \
-        --ollama-url http://127.0.0.1:${toString config.ollama.port}/api/chat \
-        --discovery-model ${lib.escapeShellArg config.ollama.preload} \
+        --ollama-url http://127.0.0.1:11434/api/chat \
+        --discovery-model qwen4:35b-a3b \
         "$@"
     '';
   };
@@ -127,8 +127,8 @@ in
   config = lib.mkIf cfg.enable {
     assertions = [
       {
-        assertion = config.ollama.enable && config.ollama.preload != null;
-        message = "notesPipeline normalizes with the resident Ollama model (ollama.preload).";
+        assertion = config.ollama.enable;
+        message = "notesPipeline requires Ollama embeddings.";
       }
       {
         assertion =
