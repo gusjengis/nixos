@@ -9,7 +9,6 @@
 }:
 let
   configRoot = "${repoRoot}/home/features/agents/opencode";
-  legacyPackages = import ./package.nix { inherit pkgs inputs repoRoot; };
   contextPackages = import ./v2/integration.nix {
     inherit
       config
@@ -17,7 +16,6 @@ let
       inputs
       repoRoot
       ;
-    legacy = legacyPackages;
   };
   claudeAuth = import ./claude-auth.nix { inherit pkgs; };
   boundedNotify = import ./peripheral-plugins.nix { inherit pkgs; };

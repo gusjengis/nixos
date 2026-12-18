@@ -1,15 +1,7 @@
 { opencode, system ? "x86_64-linux", pkgs ? opencode.inputs.nixpkgs.legacyPackages.${system} }:
 let
-  dependencies = pkgs.callPackage "${opencode}/nix/node_modules.nix" ({
-    rev = "dc2ffcf";
-  } // pkgs.lib.optionalAttrs (builtins.hasAttr system dependencyHashes) {
-    hash = dependencyHashes.${system};
-  });
-  # Keep hashes paired with this pinned source/Bun dependency closure. Native
-  # optional dependencies make the canonicalized tree architecture-specific.
-  dependencyHashes = {
-    x86_64-linux = "sha256-s8XswivimwgzG0wMleHee5zliDKd+UC84eAvBvzr6cI=";
-    aarch64-linux = "sha256-5NbIY40rdIfcXcGIiVkx5km31Mj0zodCuZfEjaiCIyw=";
+  dependencies = pkgs.callPackage "${opencode}/nix/node_modules.nix" {
+    rev = opencode.shortRev;
   };
 in
 (pkgs.callPackage "${opencode}/nix/opencode.nix" { node_modules = dependencies; }).overrideAttrs (old: {

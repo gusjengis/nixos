@@ -51,7 +51,7 @@ let
       pkgs.libnotify
       pkgs.neovim
       pkgs.kitty
-      (import ../../agents/opencode/package.nix { inherit pkgs inputs repoRoot; }).launcher
+      (import ../../agents/opencode/v2/integration.nix { inherit config pkgs inputs repoRoot; }).launcher
     ]
     ++ lib.optionals config.desktopEnv.enable [
       pkgs.fleetHyprlandPackages.hyprland

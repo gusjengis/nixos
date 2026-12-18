@@ -1,4 +1,4 @@
-"""Keep native V2 storage isolated while retaining explicit V1 helper commands."""
+"""Run OpenCode V2 with context-specific storage and session aliases."""
 import json
 from contextlib import closing
 import os
@@ -13,19 +13,16 @@ def main():
     import context_chat_library as library
     import opencode_backend as backend
 
-    legacy = bool(arguments and arguments[0] in {"db", "export", "import"})
     explicit = os.environ.get("OPENCODE_DB")
-    if explicit and explicit != ":memory:" and Path(explicit).is_file():
+    if explicit and explicit != specification["database"] and explicit != ":memory:" and Path(explicit).is_file():
         with closing(backend.connect(explicit)) as db:
-            legacy = legacy or db.protocol == 1
-    if legacy:
-        for key in ("OPENCODE_CONFIG_DIR", "OPENCODE_DATA_DIR", "OPENCODE_STATE_DIR", "OPENCODE_CACHE_DIR", "OPENCODE_HANDOFF_FILE"):
-            os.environ.pop(key, None)
-        os.environ["OPENCODE_CONFIG_DIR"] = specification["legacy_config"]
-        os.environ["OPENCODE_DB"] = explicit or specification["legacy_database"]
-        os.environ["OPENCODE_PROTOCOL"] = "1"
-        library.launch(specification["legacy_binary"], arguments)
+            if db.protocol == 1:
+                sys.exit("V1 database: migrate a copy before opening it with OpenCode V2")
+    if arguments == ["db", "path"]:
+        print(explicit or specification["database"])
         return
+    if arguments and arguments[0] in {"db", "export", "import"}:
+        arguments = ["session", "compat-db" if arguments[0] == "db" else arguments[0], *arguments[1:]]
     os.environ.update(specification["environment"])
     os.environ["OPENCODE_DB"] = explicit or specification["database"]
     selected = backend.profile()

@@ -24,7 +24,7 @@ const it = testEffect(AppNodeBuilder.build(
   [Bus.node.replace(Bus.configured({ persist: true })), Project.node.replace(globalProjectNode),
     SessionExecution.node.replace(SessionExecution.noopLayer), LocationServiceMap.node.replace(promptLocationNode)],
 ))
-const location = Location.Ref.make({ directory: AbsolutePath.make("/project") })
+const location = Location.Ref.make({ directory: AbsolutePath.make(process.cwd()) })
 
 function environment<A, E, R>(body: Effect.Effect<A, E, R>) {
   return Effect.gen(function* () {

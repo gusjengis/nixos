@@ -1,25 +1,20 @@
 import { describe, expect } from "bun:test"
-import { Effect, Layer, Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { AppNodeBuilder } from "@opencode/core/effect/app-node-builder"
-import { Config } from "@opencode/core/config"
-import { Image } from "@opencode/core/image"
-import { Permission } from "@opencode/core/permission"
+import { Flag } from "@opencode/core/flag"
 import { Session } from "@opencode/core/session"
 import { Tool } from "@opencode/core/tool"
 import { TodoTool } from "@opencode/core/tool/plugin/todo"
 import { Document, Info } from "@opencode/schema/config"
 import { ConfigExperimental } from "@opencode/schema/config/experimental"
 import { testEffect } from "./lib/effect"
-import { imagePassthrough } from "./lib/image"
 import { permissionLayer } from "./lib/permission"
-import { executeTool, registerToolPlugin, toolIdentity } from "./lib/tool"
+import { executeTool, registerToolPlugin, toolIdentity, toolNodeReplacements } from "./lib/tool"
 
 const root = Session.ID.make("ses_todo_title_root")
 const child = Session.ID.make("ses_todo_title_child")
 const todos = [{ content: "Upgrade safely", status: "in_progress" }] as const
-const it = testEffect(AppNodeBuilder.build(Tool.node, [
-  Image.node.replace(imagePassthrough), Permission.node.replace(permissionLayer()),
-]))
+const it = testEffect(AppNodeBuilder.build(Tool.node, toolNodeReplacements()))
 
 const setup = (denied = false) => Effect.gen(function* () {
   const titles = new Map([[root, "Original"], [child, "Child"]])
@@ -32,9 +27,9 @@ const setup = (denied = false) => Effect.gen(function* () {
       update: ({ sessionID, title }) => Effect.sync(() => { renames.push({ sessionID, title }); titles.set(sessionID, title) }),
     },
   } as any).pipe(
-    Effect.provide(Layer.mock(Config.Service)({ entries: () => Effect.succeed([
+    Effect.provide(Flag.testLayer([
       new Document({ type: "document", info: new Info({ experimental: new ConfigExperimental.Info({ todo: true }) }) }),
-    ]) })),
+    ])),
     Effect.provide(permissionLayer({ assert: (input) => Effect.sync(() => {
       permissions.push(input)
       if (denied) throw new Error("denied")

@@ -71,7 +71,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     # Keep V1 available for original-database exports and rollback during V2 migration.
-    opencode-v2.url = "github:anomalyco/opencode/v2.2.6";
+    opencode-v2.url = "github:anomalyco/opencode/v2.6.1";
   };
 
   outputs =

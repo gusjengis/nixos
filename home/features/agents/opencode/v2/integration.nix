@@ -3,7 +3,6 @@
   pkgs,
   inputs,
   repoRoot,
-  legacy,
 }:
 let
   lib = pkgs.lib;
@@ -35,7 +34,6 @@ let
     OPENCODE_V2_NOTIFY = "${notify}";
     OPENCODE_V1_RULES = "${config.xdg.configHome}/opencode/AGENTS.md";
     OPENCODE_V1_SKILLS = "${config.xdg.configHome}/opencode/skills";
-    OPENCODE_V1_BINARY = "${legacy.native}/bin/opencode";
     OPENCODE_V2_BINARY = "${native}/bin/opencode";
     OPENCODE_LEGACY_DATA_HOME = config.xdg.dataHome;
   };
@@ -43,7 +41,6 @@ let
     protocol = 2;
     inherit database environment;
     binary = "${native}/bin/opencode";
-    legacy_binary = "${legacy.native}/bin/opencode";
     legacy_database = "${config.xdg.dataHome}/opencode/opencode.db";
     legacy_config = "${config.xdg.configHome}/opencode";
     contexts = "${repoRoot}/home/features/desktop/contexts";
