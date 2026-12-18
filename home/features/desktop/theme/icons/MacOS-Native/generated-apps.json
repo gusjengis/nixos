@@ -206,8 +206,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/ssbu.desktop",
     "source": "/home/gusjengis/Games/Switch/icons/ssbu-emblem.png",
     "fingerprint": "7e37420e7a2249cb3bda8f4227f36f35bca16030238b3825af261dda4e00ea84",
-    "artwork": "app-sources/4c7a4621a87741bd117c35c1015d63ee56f30dedb20e87d1d4a12647278c9314.png",
-    "override": "/home/gusjengis/.local/share/applications/ssbu.desktop"
+    "artwork": "app-sources/4c7a4621a87741bd117c35c1015d63ee56f30dedb20e87d1d4a12647278c9314.png"
   },
   {
     "name": "WoW Forever",
@@ -223,8 +222,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/savagewind-botw.desktop",
     "source": "/home/gusjengis/Games/Switch/icons/botw-emblem.png",
     "fingerprint": "6cc1110718352aafe08f71565b2de03a61acc9b9456532daae8f45ad48f84554",
-    "artwork": "app-sources/cf2a9e1e49a729fa4fc86f2bff36fb5c6220766549f7ea061ccf4ef4c09a8efe.png",
-    "override": "/home/gusjengis/.local/share/applications/savagewind-botw.desktop"
+    "artwork": "app-sources/cf2a9e1e49a729fa4fc86f2bff36fb5c6220766549f7ea061ccf4ef4c09a8efe.png"
   },
   {
     "name": "Eden \u2014 Nintendo Switch",
@@ -232,8 +230,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/eden-switch.desktop",
     "source": "/home/gusjengis/Games/Switch/apps/eden/AppDir/dev.eden_emu.eden.svg",
     "fingerprint": "4b999d8d32a40ce405d2553277227273498bd8994b8231fd442ce18d24213b96",
-    "artwork": "app-sources/b4a7f63b5811cc7bd14621e2c8c12d620a5be4a40d7d663b7d48597ce7cd4357.png",
-    "override": "/home/gusjengis/.local/share/applications/eden-switch.desktop"
+    "artwork": "app-sources/b4a7f63b5811cc7bd14621e2c8c12d620a5be4a40d7d663b7d48597ce7cd4357.png"
   },
   {
     "name": "Battle.net",
@@ -249,8 +246,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/totk-native.desktop",
     "source": "/home/gusjengis/Games/Switch/icons/totk-emblem.png",
     "fingerprint": "25c28e0a20639e2d8f67dffdf37efcdbbd444267150277e62f480a8542499059",
-    "artwork": "app-sources/5edde1e453d8fd8dffd5834a482ff14d95b5a9cfe6f30cd09889da0237b81d30.png",
-    "override": "/home/gusjengis/.local/share/applications/totk-native.desktop"
+    "artwork": "app-sources/5edde1e453d8fd8dffd5834a482ff14d95b5a9cfe6f30cd09889da0237b81d30.png"
   },
   {
     "name": "Mario Kart Wii",
@@ -258,8 +254,7 @@
     "desktop": "/home/gusjengis/.local/share/applications/mario-kart-wii.desktop",
     "source": "/home/gusjengis/Games/Switch/icons/mkw-emblem.png",
     "fingerprint": "ee6f26ea2a1d6b8e72e2c4943e8228d54f1cb7cf8bd8887793314f97de611947",
-    "artwork": "app-sources/d86f70eb8a87cd841a4ebc790dc2c69d116bf9ba5e81863be95d9a8f1e4db112.png",
-    "override": "/home/gusjengis/.local/share/applications/mario-kart-wii.desktop"
+    "artwork": "app-sources/d86f70eb8a87cd841a4ebc790dc2c69d116bf9ba5e81863be95d9a8f1e4db112.png"
   },
   {
     "name": "Super Smash Bros. Ultimate",
@@ -350,9 +345,9 @@
     "artwork": "app-sources/f8dc38c6520d77fb71924ffe468de8ac73cf472fd4ddaf8ed5c66fcd3801f5e8.png"
   },
   {
-    "name": "GNOME-GTK-Theme-Setting",
+    "name": "Qt5 Settings",
     "icon": "preferences-desktop-theme",
-    "desktop": "/home/gusjengis/.local/share/applications/org.gnome.GTK4ThemeSwitcher.desktop",
+    "desktop": "/home/gusjengis/.nix-profile/share/applications/qt5ct.desktop",
     "source": "/home/gusjengis/.nix-profile/share/icons/Papirus/128x128/apps/preferences-desktop-theme.svg",
     "fingerprint": "bd128d4edca250d5c776b4cd4215b303ddc49910240835977bab15e56f217d30",
     "artwork": "app-sources/a0cc4efb91270b71e934719b25675315c6d7447732a674acdcf78f141bd5f2fe.png"
