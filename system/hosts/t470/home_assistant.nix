@@ -7,6 +7,17 @@
 }:
 
 let
+  # Vendor pure-Python dictionaries/libraries for the image's Python 3.12.
+  # No runtime pip installs or network access. wrapt uses its Python fallback.
+  romanizePackages = with pkgs.python3Packages; [ pykakasi pypinyin jaconv deprecated wrapt ];
+  romanize = pkgs.runCommand "kokoro-romanize" { } ''
+    mkdir -p "$out"
+    ${lib.concatMapStringsSep "\n" (package: ''
+      cp -rL ${package}/${pkgs.python3.sitePackages}/* "$out/"
+    '') romanizePackages}
+    cp ${./kokoro-romanize/romanize.py} "$out/romanize.py"
+    cp ${./kokoro-romanize/server.py} "$out/server.py"
+  '';
   voiceSources = {
     "components/conversation/chat_log.py" = "bec3451f19ff659a7fac90656e6784115e22686854ca607f1d9795c399029773";
     "components/assist_pipeline/run.py" = "0d5d3c777e5cf5e521c8fe0f46c623ff5b2f276dada2c3f37bf0141400aebb06";
@@ -57,8 +68,13 @@ in
         # Models and voice embeddings are bundled; no cloud/downloads at runtime.
         image = "docker.io/nordwestt/kokoro-wyoming@sha256:5071dfe6a7c2c599c51677da698aebecdf8bd8dbab2d5345e99bb50d878a33f9";
         ports = [ "127.0.0.1:10210:10210" ];
-        cmd = [ "--voice" "af_heart" "--speed" "1.2" ];
-        extraOptions = [ "--cap-drop=ALL" "--security-opt=no-new-privileges" ];
+        volumes = [ "${romanize}:/opt/romanize:ro" ];
+        environment = {
+          PYTHONPATH = "/opt/romanize:/app";
+          WRAPT_DISABLE_EXTENSIONS = "true";
+        };
+        cmd = [ "/opt/romanize/server.py" "--voice" "af_heart" "--speed" "1.2" ];
+        extraOptions = [ "--entrypoint=/usr/bin/python3" "--cap-drop=ALL" "--security-opt=no-new-privileges" ];
       };
       containers.homeassistant = {
         volumes = [

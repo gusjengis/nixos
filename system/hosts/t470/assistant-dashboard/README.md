@@ -3,13 +3,18 @@
 Read-only Home Assistant console at `/dashboard-assistant/activity`.
 
 - YAML integration: `assistant_dashboard:`.
-- Lovelace resource: `/assistant-dashboard/card.js?v=<content hash>`.
+- Lovelace resource: `/local/assistant-activity-card.js?v=<content hash>`.
+  Copy `card.js` to HA `/config/www/assistant-activity-card.js` for frontend-only
+  updates without restarting HA or clearing activity history. The integration's
+  `/assistant-dashboard/card.js` endpoint remains available as a bundled fallback.
 - Panel view card: `custom:assistant-activity-card`.
 - Admin-only websocket: `assistant_dashboard/subscribe`.
 - Displays satellite entity states, recent conversation messages, incremental
   assistant output, tool arguments/results, and pipeline stages.
 - Counts streamed text chunks, not tokenizer tokens. HA does not report model
   token usage through its conversation log API.
+- Message timestamps, recent conversations, and stage tooltips include local
+  calendar date and year alongside time.
 
 ## Telemetry and privacy
 
@@ -42,6 +47,7 @@ API, not by editing live `.storage` files. Existing dashboards remain unchanged.
 ```sh
 python -m unittest discover -s system/hosts/t470/assistant-dashboard -p 'test_*.py' -v
 node --check system/hosts/t470/assistant-dashboard/card.js
+node system/hosts/t470/assistant-dashboard/test_card.cjs
 ```
 
 Initial live proof: intent-only "What time is it?" pipeline and read-only Qwen

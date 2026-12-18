@@ -1,8 +1,13 @@
 import copy
 from datetime import datetime, timedelta, timezone
 import json
+from io import StringIO
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
+import circadian
 from circadian import lighting_seconds, parse, target
 
 
@@ -36,6 +41,26 @@ class CircadianTimeTest(unittest.TestCase):
             data['override'] = override
             with self.subTest(override=override), self.assertRaises(ValueError):
                 parse(json.dumps(data))
+
+    def test_subscription_uses_disconnect_cleanup_and_parses_pty_output(self):
+        # PTYs use CRLF and can merge SSH diagnostics into stdout.
+        output = 'Connection diagnostic\r\n' + json.dumps(self.data) + '\r\n'
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(circadian, 'cache', Path(directory)/'day.json'), \
+                patch.dict(circadian.os.environ, CIRCADIAN_HOSTS='/known-hosts'), \
+                patch.object(circadian.sp, 'Popen') as popen, \
+                patch.object(circadian.time, 'sleep', side_effect=InterruptedError):
+            popen.return_value.__enter__.return_value.stdout = StringIO(output)
+            try:
+                with self.assertRaises(InterruptedError):
+                    circadian.subscribe()
+                args = popen.call_args.args[0]
+                self.assertIn('-tt', args)
+                self.assertNotIn('-T', args)
+                self.assertEqual(json.loads(circadian.cache.read_text()), self.data)
+                self.assertTrue(circadian.changed.is_set())
+            finally:
+                circadian.changed.clear()
 
 
 if __name__ == '__main__':

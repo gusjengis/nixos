@@ -1,6 +1,5 @@
 {
   "settings": {
-    "airpods_mode": false,
     "always_on_microphone": false,
     "app_language": "en",
     "append_trailing_space": false,
@@ -32,7 +31,6 @@
         "name": "Transcribe with Post-Processing"
       }
     },
-    "chinese_script": "as_transcribed",
     "clamshell_microphone": null,
     "clipboard_handling": "dont_modify",
     "custom_filler_words": null,
@@ -41,18 +39,14 @@
     "experimental_enabled": false,
     "external_script_path": null,
     "extra_recording_buffer_ms": 0,
-    "filler_word_removal_enabled": true,
     "history_limit": 5,
-    "hold_threshold_ms": 300,
     "keyboard_implementation": "tauri",
-    "language_detection": "when_needed",
-    "language_detection_window_secs": 5,
     "lazy_stream_close": false,
     "log_level": "debug",
-    "long_form_chunking": true,
     "model_unload_timeout": "never",
     "mute_while_recording": false,
     "onboarding_completed": true,
+    "ort_accelerator": "auto",
     "overlay_position": "bottom",
     "overlay_style": "live",
     "paste_delay_after_ms": 60,
@@ -90,7 +84,6 @@
     "post_process_providers": [
       {
         "allow_base_url_edit": false,
-        "api_format": "openai",
         "base_url": "https://api.openai.com/v1",
         "id": "openai",
         "label": "OpenAI",
@@ -99,7 +92,6 @@
       },
       {
         "allow_base_url_edit": false,
-        "api_format": "openai",
         "base_url": "https://api.z.ai/api/paas/v4",
         "id": "zai",
         "label": "Z.AI",
@@ -108,7 +100,6 @@
       },
       {
         "allow_base_url_edit": false,
-        "api_format": "openai",
         "base_url": "https://openrouter.ai/api/v1",
         "id": "openrouter",
         "label": "OpenRouter",
@@ -117,7 +108,6 @@
       },
       {
         "allow_base_url_edit": false,
-        "api_format": "anthropic",
         "base_url": "https://api.anthropic.com/v1",
         "id": "anthropic",
         "label": "Anthropic",
@@ -126,7 +116,6 @@
       },
       {
         "allow_base_url_edit": false,
-        "api_format": "openai",
         "base_url": "https://api.groq.com/openai/v1",
         "id": "groq",
         "label": "Groq",
@@ -135,7 +124,6 @@
       },
       {
         "allow_base_url_edit": false,
-        "api_format": "openai",
         "base_url": "https://api.cerebras.ai/v1",
         "id": "cerebras",
         "label": "Cerebras",
@@ -144,7 +132,6 @@
       },
       {
         "allow_base_url_edit": true,
-        "api_format": "openai",
         "base_url": "http://localhost:11434/v1",
         "id": "custom",
         "label": "Custom",
@@ -153,7 +140,6 @@
       },
       {
         "allow_base_url_edit": false,
-        "api_format": "openai",
         "base_url": "https://bedrock-mantle.us-east-1.api.aws/v1",
         "id": "bedrock_mantle",
         "label": "AWS Bedrock (Mantle)",
@@ -162,29 +148,23 @@
       }
     ],
     "post_process_selected_prompt_id": null,
+    "push_to_talk": true,
     "recording_retention_period": "preserve_limit",
-    "reliable_paste": false,
-    "selected_channel": null,
     "selected_language": "auto",
     "selected_microphone": null,
     "selected_model": "handy-computer/parakeet-unified-en-0.6b-gguf/parakeet-unified-en-0.6b-Q8_0.gguf",
     "selected_output_device": null,
     "settings_schema_version": 3,
-    "shortcut_activation": "push_to_talk",
     "show_tray_icon": true,
     "show_whats_new_on_update": true,
     "sound_theme": "marimba",
-    "spoken_languages": [
-      "en"
-    ],
     "start_hidden": true,
     "theme": "system",
     "transcribe_accelerator": "auto",
-    "transcribe_gpu_device": null,
+    "transcribe_gpu_device": -1,
     "translate_to_english": false,
     "typing_tool": "auto",
     "update_checks_enabled": true,
-    "vad_backend": "silero",
     "vad_enabled": true,
     "whats_new_last_seen_version": "0.9.0",
     "word_correction_threshold": 0.18

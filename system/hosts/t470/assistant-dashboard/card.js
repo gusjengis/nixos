@@ -56,7 +56,7 @@ class AssistantActivityCard extends HTMLElement {
   esc(value) {
     return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
-  time(value) { return value ? new Date(value).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}) : ''; }
+  time(value) { return value ? new Date(value).toLocaleString([], {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}) : ''; }
   title(record) { return record.messages.find(m => m.role === 'user')?.content || record.input || 'Voice activity'; }
   label(stage) {
     return ({'run-start':'Starting','wake_word-start':'Wake word','wake_word-end':'Awake',
@@ -91,7 +91,7 @@ class AssistantActivityCard extends HTMLElement {
     const bubble = (role, text, extra='') => `<article class="message ${role}"><div class="who">${role==='user'?'YOU':'ASSISTANT'}${extra}</div><div class="body">${this.esc(text)}</div></article>`;
     let body = '';
     if (record) {
-      if (!messages.some(m => m.role === 'user') && record.input) body += bubble('user',record.input);
+      if (!messages.some(m => m.role === 'user') && record.input) body += bubble('user',record.input, `<time>${this.time(record.created)}</time>`);
       messages.forEach((m,i) => {
         if (m.role === 'user') body += bubble('user',m.content, `<time>${this.time(m.created)}</time>`);
         if (m.role === 'assistant') {
@@ -104,7 +104,7 @@ class AssistantActivityCard extends HTMLElement {
       if (record.pending) body += bubble('assistant',record.pending,'<span class="streaming">STREAMING</span>');
       body += this.tools(record.pending_tools, record,`${record.id}-pending`);
       if (!messages.some(m => m.role === 'assistant' && m.content) && !record.pending && record.reply)
-        body += bubble('assistant',record.reply);
+        body += bubble('assistant',record.reply, `<time>${this.time(record.updated)}</time>`);
       if (record.error) body += this.detail(`${record.id}-error`,'Pipeline error',record.error,true);
       if (!body) body = '<div class="empty"><span class="orb">◉</span>Listening for activity…</div>';
     } else body = '<div class="empty"><span class="orb">◉</span><h2>Ready when you are.</h2><p>Talk to any assistant. Requests, live output, and tool calls appear here.</p><small>Recent activity is kept in memory, even while this page is closed.<br>Home Assistant restart clears history.</small></div>';

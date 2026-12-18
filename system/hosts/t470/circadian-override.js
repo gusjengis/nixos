@@ -87,7 +87,7 @@ function build(profiles) {
       triggers:[{trigger:'conversation',command:['restore lighting','[please] restore [the] lighting','reset lighting']}],
       actions:[service('script.circadian_restore_lighting'),{set_conversation_response:'Lighting and screens restored to the current time.'}]},
     {id:'circadian_set_time_voice',alias:'Set time voice command',mode:'queued',max:5,
-      triggers:[{trigger:'conversation',command:['set time [to] {time} for {duration}','set time [to] {time}']}],
+      triggers:[{trigger:'conversation',command:['(set time|time set) [to] {time} for {duration}','(set time|time set) [to] {time}']}],
       actions:[{variables:{parsed_time:timeTemplate,parsed_duration:durationTemplate}},
         {if:"{{ parsed_time == 'invalid' or not (1 <= parsed_duration | float(-1) <= 1440) }}",
           then:[{set_conversation_response:'Please give a time such as 5 PM and a duration between one minute and 24 hours.'}],
