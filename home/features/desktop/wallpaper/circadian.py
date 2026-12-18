@@ -74,7 +74,9 @@ def subscribe():
     remote = '''broker=$(systemctl show -p ExecStart --value mosquitto | cut -d' ' -f2)
 exec "${broker#path=}_sub" -h 127.0.0.1 -t home/circadian/day -q 1'''
     while True:
-        with sp.Popen(['ssh', '-F', '/dev/null', '-T', '-oBatchMode=yes', '-oIdentitiesOnly=yes',
+        # A remote PTY sends SIGHUP on disconnect. Without it an idle subscriber
+        # survives until its next write, leaking broker sockets after restarts.
+        with sp.Popen(['ssh', '-F', '/dev/null', '-tt', '-oBatchMode=yes', '-oIdentitiesOnly=yes',
                        '-i', str(Path.home()/'.config/secrets/ssh/fleet_ed25519'),
                        '-oHostKeyAlias=t470', '-oStrictHostKeyChecking=yes',
                        '-oUserKnownHostsFile='+os.environ['CIRCADIAN_HOSTS'],
