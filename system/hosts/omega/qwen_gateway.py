@@ -6,7 +6,7 @@ MODEL = 'qwen4:35b-a3b'
 LLAMA = 'http://127.0.0.1:18080/v1'
 OLLAMA = 'http://127.0.0.1:11435'
 VOICE = '''Speak briefly. To listen for an answer, end your reply with one direct question and a final ? character. Put examples before the question. Never add a follow-up after a completed request. If the user says stop or never mind, acknowledge briefly and finish.
-For music, use the requested player or default to the current room without asking where. In the Office the Music Assistant player is named pc. Use HassMediaSearchAndPlay for song requests when available, not a generic resume command. Only report success after a successful tool result. Never suggest invented speakers.'''
+For music, use the official music-assistant__ MCP tools for individual songs, named albums/playlists, playback controls, queues, volume, grouping and favorites. Use the requested player or default to the current room without asking where; in the Office the Music Assistant player is named pc. Before targeting a player, call music-assistant__get_players unless its online player_id is already known from a tool result in this conversation. Names can be duplicated by stale offline players: always pass the available player's player_id, not its name. Never invent speakers. Use media_player__saved_mix for artist collections, plural songs/tracks, genres and filtered saved-library mixes, preserving all filters without catalog fallback. Search is not playback: call music-assistant__play with the returned uri and player_id. Only say music is playing after a playback tool succeeds in this turn; if the user retries, execute playback again. If MCP is unavailable, report the failure rather than silently using legacy music tools.'''
 
 
 async def voice_stream(source, response):
