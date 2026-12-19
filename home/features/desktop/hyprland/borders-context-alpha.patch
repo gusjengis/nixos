@@ -1,0 +1,55 @@
+diff --git a/borderDeco.cpp b/borderDeco.cpp
+index 0caa267..49c47ea 100644
+--- a/borderDeco.cpp
++++ b/borderDeco.cpp
+@@ -8,6 +8,7 @@
+ #include <hyprland/src/helpers/math/CornerRadii.hpp>
+ #include <hyprland/src/render/OpenGL.hpp>
+ #include <hyprland/src/render/Renderer.hpp>
++#include <hyprland/src/render/pass/BorderPassElement.hpp>
+ #include <hyprutils/memory/Casts.hpp>
+ using namespace Hyprutils::Memory;
+ using namespace Render::GL;
+@@ -78,16 +79,12 @@ void CBordersPlusPlus::draw(Render::CRenderContext& ctx, PHLMONITOR pMonitor, fl
+     if (!PWINDOW->m_ruleApplicator->decorate().valueOrDefault())
+         return;
+ 
+-    CBorderPPPassElement::SBorderPPData data;
+-    data.deco = this;
+-
+-    Render::renderer()->addPassElement(ctx, makeUnique<CBorderPPPassElement>(data));
++    drawPass(ctx, pMonitor, a);
+ }
+ 
+ void CBordersPlusPlus::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor, const float& a) {
+     const auto  PWINDOW = m_pWindow.lock();
+ 
+-    static auto PROUNDING   = CConfigValue<Config::INTEGER>("decoration:rounding");
+     static auto PBORDERSIZE = CConfigValue<Config::INTEGER>("general:border_size");
+ 
+     const auto  BORDERS      = borderCount();
+@@ -139,14 +136,16 @@ void CBordersPlusPlus::drawPass(Render::CRenderContext& ctx, PHLMONITOR pMonitor
+         if (fullBox.width < 1 || fullBox.height < 1)
+             break;
+ 
+-        gl()->scissor(ctx, nullptr);
+-
+-        gl()->renderBorder(ctx, fullBox, Config::CGradientValueData(CHyprColor{static_cast<uint64_t>(vars.borderColors[i]->value())}),
+-                                    CHyprOpenGLImpl::SBorderRenderData{.round         = NATURALROUND ? ORIGINALROUND : rounding,
+-                                                                       .roundingPower = ROUNDINGPOWER,
+-                                                                       .borderSize    = THISBORDERSIZE,
+-                                                                       .a             = a,
+-                                                                       .outerRound    = NATURALROUND ? ORIGINALROUND : Math::SCornerRadii{-1.F}});
++        CBorderPassElement::SBorderData data;
++        data.box = fullBox;
++        data.grad1 = Config::CGradientValueData(CHyprColor{static_cast<uint64_t>(vars.borderColors[i]->value())});
++        data.round = NATURALROUND ? ORIGINALROUND : rounding;
++        data.roundingPower = ROUNDINGPOWER;
++        data.borderSize = THISBORDERSIZE;
++        data.a = a;
++        data.outerRound = NATURALROUND ? ORIGINALROUND : Math::SCornerRadii{-1.F};
++        data.window = PWINDOW;
++        Render::renderer()->addPassElement(ctx, makeUnique<CBorderPassElement>(data));
+     }
+ 
+     m_seExtents = {{fullThickness, fullThickness}, {fullThickness, fullThickness}};

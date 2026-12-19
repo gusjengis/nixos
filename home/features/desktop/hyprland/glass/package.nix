@@ -1,12 +1,13 @@
 { pkgs, hyprland }:
 
 let
+  pluginVersion = "0.10.3-dock-ink-context-v2";
   testRunner = pkgs.lib.optionalString (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform)
     "${pkgs.stdenv.hostPlatform.emulator pkgs.buildPackages} ";
 in
 pkgs.hyprlandPlugins.mkHyprlandPlugin {
   pluginName = "hyprglass";
-  version = "0.10.3-dock-ink";
+  version = pluginVersion;
   inherit hyprland;
   src = pkgs.fetchFromGitHub {
     owner = "hyprnux";
@@ -36,17 +37,20 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
     ./desktop-affinity.patch
     ./dock-menu.patch
     ./dock-ink-regions.patch
-  ] ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isAarch64 ./portable-pass-backend.patch;
-  postPatch = ''
+    ./upstream-context.patch
+  ];
+  # Compatibility patches also update these source fragments.
+  prePatch = ''
     cp ${./AppleSystemPresets.inc} src/AppleSystemPresets.inc
     cp ${./DesktopTintMath.hpp} src/DesktopTintMath.hpp
     cp ${./DesktopTint.inc} src/DesktopTint.inc
     cp ${./DesktopTintConfig.inc} src/DesktopTintConfig.inc
-  '' + pkgs.lib.optionalString (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
+  '';
+  postPatch = pkgs.lib.optionalString (!pkgs.stdenv.buildPlatform.canExecute pkgs.stdenv.hostPlatform) ''
     substituteInPlace Makefile --replace-fail 'pkg-config' '${pkgs.stdenv.cc.targetPrefix}pkg-config'
   '';
   nativeBuildInputs = [ pkgs.wayland-scanner ];
-  makeFlags = [ "HYPRGLASS_VERSION=0.10.3-dock-ink" ];
+  makeFlags = [ "HYPRGLASS_VERSION=${pluginVersion}" ];
   enableParallelBuilding = true;
   doCheck = true;
   checkPhase = ''

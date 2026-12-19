@@ -1,0 +1,2869 @@
+diff --git a/Makefile b/Makefile
+index 042eb1e..5903fd3 100644
+--- a/Makefile
++++ b/Makefile
+@@ -3,7 +3,7 @@
+ CXX ?= g++
+ CC ?= gcc
+ WAYLAND_SCANNER ?= wayland-scanner
+-CXXFLAGS = -fPIC -g -O2 -std=c++23
++CXXFLAGS = -fPIC -g -O2 -std=c++26
+ # Never ask for an executable stack, whatever an object or the linker defaults to:
+ # glibc 2.41+ refuses to load such a library.
+ LDFLAGS = -shared -Wl,-z,noexecstack
+diff --git a/src/AppleGlass.cpp b/src/AppleGlass.cpp
+index 6557a94..780fdba 100644
+--- a/src/AppleGlass.cpp
++++ b/src/AppleGlass.cpp
+@@ -283,12 +283,12 @@ namespace {
+         float black = 0.0f, white = 1.0f;
+     };
+ 
+-    SWork workSpace(const PHLMONITOR& monitor) {
++    SWork workSpace(Render::CRenderContext& ctx, const PHLMONITOR& monitor) {
+         SWork      w;
+-        const auto workDesc = g_pHyprRenderer->workBufferImageDescription();
++        const auto workDesc = g_pHyprRenderer->workBufferImageDescription(ctx);
+         w.gamma22 = NColorManagement::getDefaultImageDescription()->value().transferFunction == NColorManagement::CM_TRANSFER_FUNCTION_GAMMA22;
+         if (monitor && workDesc->value().transferFunction == NColorManagement::CM_TRANSFER_FUNCTION_EXT_LINEAR) {
+-            const auto cm = g_pHyprRenderer->getCMSettings(NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
++            const auto cm = g_pHyprRenderer->getCMSettings(ctx, NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
+                                                            monitor->m_sdrMinLuminance, monitor->m_sdrMaxLuminance);
+             const float range = std::max(cm.dstTFRange.max - cm.dstTFRange.min, 1e-6f);
+             w.linear = true;
+@@ -342,7 +342,7 @@ void clearStates() {
+     clearDesktopSamples();
+ }
+ 
+-std::vector<UP<IPassElement>> CPassElement::draw() {
++std::vector<UP<IPassElement>> CPassElement::draw(Render::CRenderContext& ctx) {
+     if (m_data.state && m_data.params) {
+         const auto& config = g_pGlobalState->config;
+         const float tint = config.macTint ? static_cast<float>(**config.macTint) : 1.0f;
+@@ -350,7 +350,7 @@ std::vector<UP<IPassElement>> CPassElement::draw() {
+         // in the render pass. Layer surfaces use the same resolver.
+         const auto params = desktopParams(m_data.presetName, paramsForTint(m_data.presetName, tint),
+             m_data.monitor.lock(), m_data.windowBox);
+-        m_data.state->draw(m_data.monitor.lock(), params, m_data.glassBox, m_data.radii, m_data.windowBox, m_data.windowRadius,
++        m_data.state->draw(ctx, m_data.monitor.lock(), params, m_data.glassBox, m_data.radii, m_data.windowBox, m_data.windowRadius,
+                            m_data.alpha, m_data.resample);
+     }
+     return {};
+@@ -498,9 +498,9 @@ void CState::buildPyramid(const SParams& params) {
+     glDeleteFramebuffers(1, &fbo);
+ }
+ 
+-void CState::sample(PHLMONITOR monitor, const SParams& params, const std::optional<CBox>& windowBox, float windowRadius) {
++void CState::sample(Render::CRenderContext& ctx, PHLMONITOR monitor, const SParams& params, const std::optional<CBox>& windowBox, float windowRadius) {
+     auto& shaders = g_pGlobalState->shaderManager;
+-    auto  source  = g_pHyprRenderer->m_renderData.currentFB;
++    auto  source  = ctx.m_data.currentFB;
+ 
+     const bool ok = ensureTexture(static_cast<int>(m_texBox.w), static_cast<int>(m_texBox.h));
+     if (!ok) {
+@@ -530,7 +530,7 @@ void CState::sample(PHLMONITOR monitor, const SParams& params, const std::option
+         glUniform1f(glGetUniformLocation(P, "bodyRadius"), windowRadius);
+         glUniform3f(glGetUniformLocation(P, "bodyColor"), params.bodyColor[0], params.bodyColor[1], params.bodyColor[2]);
+     }
+-    uploadWork(P, workSpace(monitor));
++    uploadWork(P, workSpace(ctx, monitor));
+ 
+     glActiveTexture(GL_TEXTURE0);
+     source->getTexture()->bind();
+@@ -550,14 +550,14 @@ void CState::sample(PHLMONITOR monitor, const SParams& params, const std::option
+     m_valid = true;
+ }
+ 
+-void CState::draw(PHLMONITOR monitor, const SParams& params, const CBox& glassBox, const std::array<float, 4>& radii,
++void CState::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const SParams& params, const CBox& glassBox, const std::array<float, 4>& radii,
+                   const std::optional<CBox>& windowBox, float windowRadius, float alpha, bool resample) {
+     auto& shaders = g_pGlobalState->shaderManager;
+     shaders.initializeIfNeeded();
+     if (!shaders.isInitialized() || !monitor)
+         return;
+ 
+-    auto source = g_pHyprRenderer->m_renderData.currentFB;
++    auto source = ctx.m_data.currentFB;
+     // DMA-BUF screenshare targets may be renderable without an owned texture.
+     // They cannot supply the backdrop sampler; never dereference that missing
+     // texture or replace the normal monitor's cached backdrop with capture data.
+@@ -588,14 +588,14 @@ void CState::draw(PHLMONITOR monitor, const SParams& params, const CBox& glassBo
+     const double rx0 = std::max(texBox.x, 0.0), ry0 = std::max(texBox.y, 0.0);
+     const double rx1 = std::min(texBox.x + wNeed, source->m_size.x), ry1 = std::min(texBox.y + hNeed, source->m_size.y);
+     const bool   covered = rx1 <= rx0 || ry1 <= ry0 ||
+-        CRegion(CBox{rx0, ry0, rx1 - rx0, ry1 - ry0}).subtract(g_pHyprRenderer->m_renderData.damage).empty();
++        CRegion(CBox{rx0, ry0, rx1 - rx0, ry1 - ry0}).subtract(ctx.m_data.damage).empty();
+ 
+     if (!resample) {
+         if (!m_valid)
+             return;
+     } else if (covered) {
+         m_texBox = texBox;
+-        sample(monitor, params, windowBox, windowRadius);
++        sample(ctx, monitor, params, windowBox, windowRadius);
+         m_lastGlassBox   = glassBox;
+         m_lastGeneration = generation;
+     } else if (stale) {
+@@ -612,7 +612,7 @@ void CState::draw(PHLMONITOR monitor, const SParams& params, const CBox& glassBo
+     // Shader maths runs on gl_FragCoord; the quad only has to cover the area.
+     // Boxes are framebuffer px, which equal the raw family on unrotated monitors.
+     const auto transform = Math::wlTransformToHyprutils(Math::invertTransform(monitor->m_transform));
+-    Mat3x3     glMatrix  = g_pHyprRenderer->projectBoxToTarget(quad, transform);
++    Mat3x3     glMatrix  = g_pHyprRenderer->projectBoxToTarget(ctx, quad, transform);
+     glMatrix.transpose();
+ 
+     glBindFramebuffer(GL_FRAMEBUFFER, fbId(source));
+@@ -714,18 +714,18 @@ void CState::draw(PHLMONITOR monitor, const SParams& params, const CBox& glassBo
+         glUniform2f(loc("dkfClamp"), h.clamp, h.preserveHue);
+         uploadCm(P, "dkfCm", h.cm);
+     }
+-    uploadWork(P, workSpace(monitor));
++    uploadWork(P, workSpace(ctx, monitor));
+     g_pHyprRenderer->blend(true);
+     glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
+-    CBox damageExtents = g_pHyprRenderer->m_renderData.damage.copy().intersect(quad).getExtents();
++    CBox damageExtents = ctx.m_data.damage.copy().intersect(quad).getExtents();
+     if (damageExtents.w <= 0 || damageExtents.h <= 0) {
+         glBindVertexArray(0);
+         glBindTexture(GL_TEXTURE_2D, 0);
+         return;
+     }
+-    g_pHyprOpenGL->scissor(damageExtents);
++    g_pHyprOpenGL->scissor(ctx, damageExtents);
+     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+-    g_pHyprOpenGL->scissor(nullptr);
++    g_pHyprOpenGL->scissor(ctx, nullptr);
+     glBindVertexArray(0);
+     glBindTexture(GL_TEXTURE_2D, 0);
+ }
+diff --git a/src/AppleGlass.hpp b/src/AppleGlass.hpp
+index 541ba11..627a6d0 100644
+--- a/src/AppleGlass.hpp
++++ b/src/AppleGlass.hpp
+@@ -122,8 +122,8 @@ struct SParams {
+ [[nodiscard]] const SParams* preset(std::string_view name);
+ // Shared tint-file value is Apple's glass diffusion amount, not surface opacity.
+ [[nodiscard]] SParams paramsForTint(std::string_view name, float tint);
+-void queueDesktopCapture();
+-void drawNeutralCards(PHLMONITOR monitor, const SNeutralCards& cards, const CBox& rawBox, float inset, float alpha);
++void queueDesktopCapture(Render::CRenderContext& ctx);
++void drawNeutralCards(Render::CRenderContext& ctx, PHLMONITOR monitor, const SNeutralCards& cards, const CBox& rawBox, float inset, float alpha);
+ 
+ // One glassed region on a window's main surface (hyprglass_item_v1 hints on the
+ // toplevel surface). Holds the cached mipmapped backdrop.
+@@ -134,7 +134,7 @@ class CState {
+     // Draws glass into currentFB before the owning surface draws over it.
+     // All boxes are monitor-local framebuffer pixels (post-transform).
+     // resample=false (snapshots, screencopy replays) draws from the cached backdrop only.
+-    void draw(PHLMONITOR monitor, const SParams& params, const CBox& glassBox, const std::array<float, 4>& radii,
++    void draw(Render::CRenderContext& ctx, PHLMONITOR monitor, const SParams& params, const CBox& glassBox, const std::array<float, 4>& radii,
+               const std::optional<CBox>& windowBox, float windowRadius, float alpha, bool resample);
+ 
+   private:
+@@ -148,7 +148,7 @@ class CState {
+ 
+     bool ensureTexture(int w, int h);
+     void buildPyramid(const SParams& params);
+-    void sample(PHLMONITOR monitor, const SParams& params, const std::optional<CBox>& windowBox, float windowRadius);
++    void sample(Render::CRenderContext& ctx, PHLMONITOR monitor, const SParams& params, const std::optional<CBox>& windowBox, float windowRadius);
+ };
+ 
+ // How far around the glass box the effect reads or draws, in points.
+@@ -179,11 +179,11 @@ class CPassElement : public IPassElement {
+     explicit CPassElement(SData data) : m_data(std::move(data)) {}
+     ~CPassElement() override = default;
+ 
+-    std::vector<UP<IPassElement>> draw() override;
+-    [[nodiscard]] bool                needsLiveBlur() override { return true; }
+-    [[nodiscard]] bool                needsPrecomputeBlur() override { return false; }
+-    [[nodiscard]] std::optional<CBox> boundingBox() override { return m_data.logicalBounds; }
+-    [[nodiscard]] bool                disableSimplification() override { return true; }
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext&) override { return true; }
++    [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
++    [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext&) override { return m_data.logicalBounds; }
++    [[nodiscard]] bool                disableSimplification(Render::CRenderContext&) override { return true; }
+     [[nodiscard]] const char*         passName() override { return "CAppleGlassPassElement"; }
+     [[nodiscard]] ePassElementType    type() override { return EK_CUSTOM; }
+ 
+diff --git a/src/DesktopTint.inc b/src/DesktopTint.inc
+index 8eb1dc6..abb2fad 100644
+--- a/src/DesktopTint.inc
++++ b/src/DesktopTint.inc
+@@ -13,8 +13,8 @@ namespace {
+     std::unordered_map<MONITORID, std::unique_ptr<DesktopSample>> desktopSamples;
+     SP<CShader> desktopCopy;
+ 
+-    void captureDesktop(PHLMONITOR monitor) {
+-        const auto source = g_pHyprRenderer->m_renderData.currentFB;
++    void captureDesktop(Render::CRenderContext& ctx, PHLMONITOR monitor) {
++        const auto source = ctx.m_data.currentFB;
+         if (!source || !monitor) return;
+         auto& entry = desktopSamples[monitor->m_id];
+         if (!entry) entry = std::make_unique<DesktopSample>();
+@@ -22,7 +22,7 @@ namespace {
+         // A partially repainted work buffer can contain foreground remnants
+         // outside its damage. Never average those into the desktop.
+         const CBox whole{0, 0, source->m_size.x, source->m_size.y};
+-        if (!CRegion(whole).subtract(g_pHyprRenderer->m_renderData.damage).empty()) {
++        if (!CRegion(whole).subtract(ctx.m_data.damage).empty()) {
+             if (sample.payload.integral.empty()) g_pHyprRenderer->damageMonitor(monitor);
+             return;
+         }
+@@ -32,7 +32,7 @@ namespace {
+             code.insert(code.find("uniform vec2 srcSize"), "uniform vec2 dstSize;\n");
+             const auto position = code.find("dstOrigin + gl_FragCoord.xy");
+             code.replace(position, std::string("dstOrigin + gl_FragCoord.xy").size(), "gl_FragCoord.xy * srcSize / dstSize");
+-            if (!desktopCopy->createProgram(g_pHyprOpenGL->m_shaders->TEXVERTSRC, code, true)) {
++            if (!desktopCopy->createProgram(GLASS_VERTEX_SOURCE, code, true)) {
+                 desktopCopy.reset();
+                 return;
+             }
+@@ -70,7 +70,7 @@ namespace {
+         glUniform2f(glGetUniformLocation(program, "srcSize"), source->m_size.x, source->m_size.y);
+         glUniform2f(glGetUniformLocation(program, "dstSize"), width, height);
+         glUniform1i(glGetUniformLocation(program, "bodyFill"), 0);
+-        uploadWork(program, workSpace(monitor));
++        uploadWork(program, workSpace(ctx, monitor));
+         source->getTexture()->bind();
+         glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
+         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+@@ -95,11 +95,11 @@ namespace {
+         PHLMONITORREF monitor;
+       public:
+         explicit CDesktopSamplePass(PHLMONITORREF m) : monitor(m) {}
+-        std::vector<UP<IPassElement>> draw() override { captureDesktop(monitor.lock()); return {}; }
+-        bool needsLiveBlur() override { return true; }
+-        bool needsPrecomputeBlur() override { return false; }
+-        bool disableSimplification() override { return true; }
+-        std::optional<CBox> boundingBox() override {
++        std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override { captureDesktop(ctx, monitor.lock()); return {}; }
++        bool needsLiveBlur(Render::CRenderContext&) override { return true; }
++        bool needsPrecomputeBlur(Render::CRenderContext&) override { return false; }
++        bool disableSimplification(Render::CRenderContext&) override { return true; }
++        std::optional<CBox> boundingBox(Render::CRenderContext&) override {
+             if (const auto m = monitor.lock())
+                 return CBox{0, 0, m->m_transformedSize.x / m->m_scale, m->m_transformedSize.y / m->m_scale};
+             return CBox{};
+@@ -109,9 +109,9 @@ namespace {
+     };
+ }
+ 
+-void queueDesktopCapture() {
+-    if (g_pHyprRenderer->m_bRenderingSnapshot || RenderGuards::isForeignRender()) return;
+-    g_pHyprRenderer->m_renderPass.add(makeUnique<CDesktopSamplePass>(g_pHyprRenderer->m_renderData.pMonitor));
++void queueDesktopCapture(Render::CRenderContext& ctx) {
++    if (ctx.m_renderingSnapshot || RenderGuards::isForeignRender(ctx)) return;
++    g_pHyprRenderer->currentPass(ctx).add(makeUnique<CDesktopSamplePass>(ctx.m_data.pMonitor));
+ }
+ 
+ void clearDesktopSamples() {
+@@ -142,7 +142,7 @@ SParams desktopParams(std::string_view name, SParams params, PHLMONITOR monitor,
+     return params;
+ }
+ 
+-void drawNeutralCards(PHLMONITOR monitor, const SNeutralCards& cards, const CBox& rawBox, float inset, float alpha) {
++void drawNeutralCards(Render::CRenderContext& ctx, PHLMONITOR monitor, const SNeutralCards& cards, const CBox& rawBox, float inset, float alpha) {
+     if (!monitor || !cards.count) return;
+     const float scale = monitor->m_scale;
+     const CBox body{rawBox.x + inset * scale, rawBox.y + inset * scale,
+@@ -153,7 +153,7 @@ void drawNeutralCards(PHLMONITOR monitor, const SNeutralCards& cards, const CBox
+         const auto& c = *cards.clip;
+         clip = CBox{body.x + c.x * scale, body.y + c.y * scale, c.width * scale, c.height * scale}.intersection(body);
+     }
+-    const auto damage = g_pHyprRenderer->m_renderData.damage.copy().intersect(WindowGeometry::applyMonitorTransform(clip, monitor));
++    const auto damage = ctx.m_data.damage.copy().intersect(WindowGeometry::applyMonitorTransform(clip, monitor));
+     if (damage.empty()) return;
+     for (int i = 0; i < cards.count; ++i) {
+         const auto& r = cards.rects[i];
+@@ -161,6 +161,6 @@ void drawNeutralCards(PHLMONITOR monitor, const SNeutralCards& cards, const CBox
+         const CBox box{body.x + r.x * scale, body.y + r.y * scale, r.width * scale, r.height * scale};
+         const auto params = desktopParams(cards.hovered[i] ? "apple-card-hover" : "apple-card", makeToolbarBase(), monitor, sampleBox);
+         const CHyprColor color{params.faceCm[0][3], params.faceCm[1][3], params.faceCm[2][3], alpha};
+-        g_pHyprOpenGL->renderRect(box, color, {.damage = &damage, .round = static_cast<int>(std::round(r.radius * scale))});
++        g_pHyprOpenGL->renderRect(ctx, box, color, {.damage = &damage, .round = Math::SCornerRadii{static_cast<float>(std::round(r.radius * scale))}});
+     }
+ }
+diff --git a/src/Diagnostics.cpp b/src/Diagnostics.cpp
+index e113e9f..f96a8f4 100644
+--- a/src/Diagnostics.cpp
++++ b/src/Diagnostics.cpp
+@@ -44,7 +44,7 @@ struct SStageQueryRing {
+     // The monitor being rendered when each pending slot's query was opened
+     // (captured in CScopedStageTimer's constructor). A query's result is only
+     // ever readable well after glEndQuery, on a later call to drainStage(), by
+-    // which point g_pHyprRenderer->m_renderData.pMonitor may have moved on to
++    // which point the render context's m_data.pMonitor may have moved on to
+     // another monitor entirely — the result must carry its own monitor id
+     // rather than being attributed to whatever is current at drain time.
+     std::array<MONITORID, QUERY_RING_SIZE> monitor{};
+@@ -386,7 +386,7 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
+     const bool        protocolActive = ItemHints::active();
+ 
+     // Same order as the render path: the setting, then the hook, then the shaders.
+-    auto featureStatus = [&](Hyprlang::INT* const* enabledValue, bool hooked) {
++    auto featureStatus = [&](Config::INTEGER* const* enabledValue, bool hooked) {
+         SFeatureStatus status;
+         status.enabled = enabledValue && **enabledValue;
+         if (!status.enabled)
+@@ -407,8 +407,8 @@ std::string formatStatus(IPC::Socket1::eOutputFormat format) {
+         }))
+         windows.reason = shadersFailed ? "shaders_failed" : "";
+ 
+-    const auto layers      = featureStatus(config.layersEnabled, g_pGlobalState->renderLayerHook != nullptr || g_pGlobalState->portableLayerBackend);
+-    auto       subsurfaces = featureStatus(config.subsurfacesEnabled, g_pGlobalState->renderPassAddHook != nullptr);
++    const auto layers      = featureStatus(config.layersEnabled, g_pGlobalState->portableLayerBackend);
++    auto       subsurfaces = featureStatus(config.subsurfacesEnabled, g_pGlobalState->portablePassBackend);
+     // Item glass draws only on windows that have glass themselves.
+     if (subsurfaces.active() && !windows.active())
+         subsurfaces.reason = "window_glass_off";
+@@ -590,7 +590,7 @@ void shutdown() {
+     }
+ }
+ 
+-CScopedStageTimer::CScopedStageTimer(EStage stage) : m_stage(stage) {
++CScopedStageTimer::CScopedStageTimer(Render::CRenderContext& ctx, EStage stage) : m_stage(stage) {
+     if (!timersEnabledByConfig() || !timerExtensionAvailable() || s_queryActive)
+         return;
+ 
+@@ -617,7 +617,7 @@ CScopedStageTimer::CScopedStageTimer(EStage stage) : m_stage(stage) {
+     // bracket always wraps GL work for whichever monitor is currently being
+     // rendered.
+     MONITORID monitorId = -1; // -1 mirrors Hyprland's own MONITOR_INVALID
+-    if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++    if (const auto monitor = ctx.m_data.pMonitor.lock())
+         monitorId = monitor->m_id;
+     ring.monitor[slot] = monitorId;
+ 
+diff --git a/src/Diagnostics.hpp b/src/Diagnostics.hpp
+index b9ec593..2d2fdb3 100644
+--- a/src/Diagnostics.hpp
++++ b/src/Diagnostics.hpp
+@@ -102,7 +102,7 @@ enum class EStage : int {
+ // already open — never blocks, never nests.
+ class CScopedStageTimer {
+   public:
+-    explicit CScopedStageTimer(EStage stage);
++    explicit CScopedStageTimer(Render::CRenderContext& ctx, EStage stage);
+     ~CScopedStageTimer();
+ 
+     CScopedStageTimer(const CScopedStageTimer&)            = delete;
+diff --git a/src/GlassDecoration.cpp b/src/GlassDecoration.cpp
+index d0678cf..815703f 100644
+--- a/src/GlassDecoration.cpp
++++ b/src/GlassDecoration.cpp
+@@ -15,7 +15,7 @@
+ #include <hyprland/src/desktop/view/window/Window.hpp>
+ #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+ #include <hyprland/src/desktop/rule/windowRule/WindowRuleApplicator.hpp>
+-#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
++#include <hyprland/src/fullscreen/FullscreenController.hpp>
+ #include <hyprland/src/render/OpenGL.hpp>
+ #include <hyprland/src/render/Renderer.hpp>
+ 
+@@ -166,7 +166,7 @@ SDecorationPositioningInfo CGlassDecoration::getPositioningInfo() {
+ 
+ void CGlassDecoration::onPositioningReply(const SDecorationPositioningReply& reply) {}
+ 
+-void CGlassDecoration::queueGlassPass(float alpha) {
++void CGlassDecoration::queueGlassPass(Render::CRenderContext& ctx, float alpha) {
+     // A duplicate copy is redirected into the dedupe sink and dropped whole: it
+     // needs no glass, and stamping it would leave the surviving element stale.
+     if (g_pGlobalState->dedupe.guard)
+@@ -176,8 +176,8 @@ void CGlassDecoration::queueGlassPass(float alpha) {
+ 
+     // Only the real monitor pass is de-duplicated: snapshots, screencopy and
+     // overview framebuffers render the window once, out of frame order.
+-    const bool managed = g_pGlobalState->frameSerial != 0 && !g_pHyprRenderer->m_bRenderingSnapshot &&
+-        g_pHyprRenderer->m_renderData.projectionType == Render::RPT_MONITOR;
++    const bool managed = g_pGlobalState->frameSerial != 0 && !ctx.m_renderingSnapshot &&
++        ctx.m_data.projectionType == Render::RPT_MONITOR;
+ 
+     if (managed) {
+         if (m_glassFrameSerial != g_pGlobalState->frameSerial) {
+@@ -190,13 +190,13 @@ void CGlassDecoration::queueGlassPass(float alpha) {
+         data.queueIndex  = m_glassQueueIndex;
+     }
+ 
+-    // m_renderPass, never addPassElement: draw() runs inside Hyprland's own
++    // currentPass, never addPassElement: draw() runs inside Hyprland's own
+     // per-window redirect for transformed windows (motion blur), whose pass
+     // renders into a work buffer cleared to transparent — nothing to sample.
+-    g_pHyprRenderer->m_renderPass.add(makeUnique<CGlassPassElement>(data));
++    g_pHyprRenderer->currentPass(ctx).add(makeUnique<CGlassPassElement>(data));
+ }
+ 
+-void CGlassDecoration::draw(PHLMONITOR monitor, float const& alpha) {
++void CGlassDecoration::draw(Render::CRenderContext& ctx, PHLMONITOR monitor, float const& alpha, const Render::SWindowRenderPresentation&) {
+     if (!g_pGlobalState)
+         return;
+ 
+@@ -207,7 +207,7 @@ void CGlassDecoration::draw(PHLMONITOR monitor, float const& alpha) {
+     // once per frameSerial: draw() itself runs 2-3x per monitor frame for a floating
+     // window over fullscreen, and folding every copy would make the hash depend on
+     // how many of those copies happened to render this frame rather than on the scene.
+-    if (monitor && !RenderGuards::isForeignRender() &&
++    if (monitor && !RenderGuards::isForeignRender(ctx) &&
+         (g_pGlobalState->frameSerial == 0 || m_lastFoldedFrameSerial != g_pGlobalState->frameSerial)) {
+         if (const auto window = m_window.lock()) {
+             const auto workspace = window->m_workspace;
+@@ -239,10 +239,10 @@ void CGlassDecoration::draw(PHLMONITOR monitor, float const& alpha) {
+ 
+     // A foreign render must not queue a pass element at all: it would sample its own
+     // framebuffer into this window's real, persistent background cache.
+-    if (RenderGuards::isForeignRender())
++    if (RenderGuards::isForeignRender(ctx))
+         return;
+ 
+-    queueGlassPass(alpha);
++    queueGlassPass(ctx, alpha);
+ 
+     // A slide translates the scene under us without any geometry change, and
+     // Hyprland's per-tick window damage carries none of our sampling padding.
+@@ -276,7 +276,7 @@ void CGlassDecoration::markBackgroundDirty() {
+     damageEntire();
+ }
+ 
+-bool CGlassDecoration::wantsBackgroundResample(PHLMONITOR monitor, const CBox& transformBox) const {
++bool CGlassDecoration::wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& transformBox) const {
+     const auto& config = g_pGlobalState->config;
+     if (!config.windowsBackgroundCache || !**config.windowsBackgroundCache)
+         return true; // kill switch off: exact pre-cache behavior, no other state consulted
+@@ -312,18 +312,18 @@ bool CGlassDecoration::wantsBackgroundResample(PHLMONITOR monitor, const CBox& t
+     if (WorkspaceAnimation::anyWorkspaceAnimating(monitor))
+         return true;
+ 
+-    const auto source = g_pHyprRenderer->m_renderData.currentFB;
++    const auto source = ctx.m_data.currentFB;
+     if (!m_sampleFramebuffer || !source)
+         return true;
+ 
+     // Monitor/scale/DPI/HDR change: recompute the size sampleBackground()
+     // would allocate this frame (never cached) and compare against the FBO's
+     // actual size/format from the last real sample.
+-    const bool isDark          = resolveThemeIsDark();
+-    const std::string preset   = resolvePresetName();
+-    const SResolveContext ctx  = {preset, isDark, config, g_pGlobalState->customPresets};
+-    const float blurStrength   = resolvePresetFloat(ctx, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+-    const int   downscale     = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
++    const bool isDark                     = resolveThemeIsDark();
++    const std::string preset              = resolvePresetName();
++    const SResolveContext resolveContext  = {preset, isDark, config, g_pGlobalState->customPresets};
++    const float blurStrength              = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++    const int   downscale                 = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
+ 
+     const int fullWidth  = static_cast<int>(transformBox.w) + 2 * GlassRenderer::SAMPLE_PADDING_PX;
+     const int fullHeight = static_cast<int>(transformBox.h) + 2 * GlassRenderer::SAMPLE_PADDING_PX;
+@@ -337,11 +337,11 @@ bool CGlassDecoration::wantsBackgroundResample(PHLMONITOR monitor, const CBox& t
+     return false;
+ }
+ 
+-void CGlassDecoration::renderPass(PHLMONITOR monitor, const float& alpha) {
++void CGlassDecoration::renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& alpha) {
+     // Belt and braces: draw() already refuses to queue a pass element for a foreign
+     // render, but a caller that reaches renderPass() during one anyway must not sample
+     // the foreign framebuffer into this decoration's persistent background cache.
+-    if (RenderGuards::isForeignRender())
++    if (RenderGuards::isForeignRender(ctx))
+         return;
+ 
+     auto& shaderManager = g_pGlobalState->shaderManager;
+@@ -354,7 +354,7 @@ void CGlassDecoration::renderPass(PHLMONITOR monitor, const float& alpha) {
+     if (!window)
+         return;
+ 
+-    const auto source = g_pHyprRenderer->m_renderData.currentFB;
++    const auto source = ctx.m_data.currentFB;
+     if (!source)
+         return;
+ 
+@@ -375,19 +375,19 @@ void CGlassDecoration::renderPass(PHLMONITOR monitor, const float& alpha) {
+     // mis-render the composite even though the cached sample itself is fine.
+     const bool isDark          = resolveThemeIsDark();
+     const std::string preset   = resolvePresetName();
+-    const SResolveContext ctx  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
++    const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+     float monitorScale = monitor->m_scale;
+ 
+     // Hyprland renders internal-fullscreen windows unrounded (dontRound), we need to
+     // match, or the glass would show rounded gaps at the screen corners
+     const bool fsUnrounded = Fullscreen::controller()->getFullscreenModes(window).internal == Fullscreen::FSMODE_FULLSCREEN;
+-    float cornerRadius  = fsUnrounded ? 0.0f : window->presentation().rounding() * monitorScale;
++    float cornerRadius  = fsUnrounded ? 0.0f : window->presentation().rounding().max() * monitorScale;
+     float roundingPower = window->presentation().roundingPower();
+ 
+     // Resolved here, not inside the cache branch below, so it stays fresh on a
+     // cache-hit frame too, when neither sampleBackground() nor blendOwnContent() run.
+-    m_lastSelfSample = selfSampleFor(ctx);
++    m_lastSelfSample = selfSampleFor(resolveContext);
+     if (m_lastSelfSample > 0.0f && !g_pGlobalState->selfSampleConfigured) {
+         // hyprctl keyword emits no config.reloaded, and a setup without layer
+         // surfaces has no other place that would notice self_sample turning on
+@@ -406,35 +406,35 @@ void CGlassDecoration::renderPass(PHLMONITOR monitor, const float& alpha) {
+ 
+     const MONITORID monitorId = monitor ? monitor->m_id : -1; // -1 mirrors Hyprland's own MONITOR_INVALID
+ 
+-    if (!wantsBackgroundResample(monitor, transformBox)) {
++    if (!wantsBackgroundResample(ctx, monitor, transformBox)) {
+         // Background unchanged since the last real sample — reuse it, skip
+         // the most expensive GPU work (blit + blur passes) entirely.
+         Diagnostics::recordWindowCacheHit(monitorId);
+     } else {
+-        const bool covered = GlassRenderer::sampleRegionCovered(transformBox, source, g_pHyprRenderer->m_renderData.damage);
++        const bool covered = GlassRenderer::sampleRegionCovered(transformBox, source, ctx.m_data.damage);
+ 
+         if (covered) {
+-            float blurStrength   = resolvePresetFloat(ctx, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++            float blurStrength   = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+             int downscale        = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
+ 
+-            GlassRenderer::sampleBackground(m_sampleFramebuffer, source, transformBox, m_samplePaddingRatio, downscale);
++            GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, transformBox, m_samplePaddingRatio, downscale);
+ 
+             // Only here, on a real (non-cached) sample: blending onto a cache-hit
+             // frame would double-composite our own content over an already-blurred FBO.
+             if (m_lastSelfSample > 0.0f)
+-                GlassRenderer::blendOwnContent(m_sampleFramebuffer, window, monitor, transformBox, downscale,
+-                                               m_lastSelfSample, cornerRadius, roundingPower);
++                GlassRenderer::blendOwnContent(ctx, m_sampleFramebuffer, window, monitor, transformBox,
++                                               downscale, m_lastSelfSample, cornerRadius, roundingPower);
+ 
+             float blurRadius     = blurStrength * 12.0f / downscale;
+-            int blurIterations   = std::clamp(static_cast<int>(resolvePresetInt(ctx, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++            int blurIterations   = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
+ 
+-            if (ctx.config.blurFold && **ctx.config.blurFold) {
++            if (resolveContext.config.blurFold && **resolveContext.config.blurFold) {
+                 const GlassRenderer::SFoldedBlur folded = GlassRenderer::foldBlurPasses(blurRadius, blurIterations);
+                 blurRadius     = folded.radius;
+                 blurIterations = folded.iterations;
+             }
+ 
+-            GlassRenderer::blurBackground(m_sampleFramebuffer, blurRadius, blurIterations, source);
++            GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blurRadius, blurIterations, source);
+ 
+             m_hasCachedSample       = true;
+             m_lastSceneGeneration   = g_pGlobalState->getSceneGeneration(monitor);
+@@ -456,10 +456,10 @@ void CGlassDecoration::renderPass(PHLMONITOR monitor, const float& alpha) {
+         }
+     }
+ 
+-    GlassRenderer::applyGlassEffect(m_sampleFramebuffer, source,
++    GlassRenderer::applyGlassEffect(ctx, m_sampleFramebuffer, source,
+                                      windowBox, transformBox, glassAlpha,
+                                      std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
+-                                     roundingPower, m_samplePaddingRatio, ctx);
++                                     roundingPower, m_samplePaddingRatio, resolveContext);
+ }
+ 
+ eDecorationType CGlassDecoration::getDecorationType() {
+@@ -471,14 +471,6 @@ eDecorationType CGlassDecoration::getDecorationType() {
+ // PHLWINDOW argument is ignored on purpose: a third-party replay passes its own
+ // handle, while our state is keyed on the owner we were constructed with.
+ void CGlassDecoration::updateWindow(PHLWINDOW) {
+-    // A plugin may replay this mid-render under substituted geometry. mainFB is
+-    // set exactly between begin() and end(); currentFB also follows binds taken
+-    // outside a pass. Above the m_last* store, so the next real update bumps.
+-    if (g_pHyprRenderer->m_renderData.mainFB)
+-        return;
+-
+-    damageEntire();
+-
+     if (!g_pGlobalState || resolveEnabled() != EEnabledResolution::Enabled)
+         return;
+ 
+@@ -506,6 +498,7 @@ void CGlassDecoration::updateWindow(PHLWINDOW) {
+         !workspace->m_alpha->isBeingAnimated() && !(ownWindow->m_state & Desktop::View::WINDOW_STATE_PINNED))
+         return;
+ 
++    damageEntire();
+     g_pGlobalState->bumpSceneGeneration(monitor);
+ }
+ 
+diff --git a/src/GlassDecoration.hpp b/src/GlassDecoration.hpp
+index f8b5aa6..99bfd62 100644
+--- a/src/GlassDecoration.hpp
++++ b/src/GlassDecoration.hpp
+@@ -16,7 +16,7 @@ class CGlassDecoration : public IHyprWindowDecoration {
+ 
+     [[nodiscard]] SDecorationPositioningInfo getPositioningInfo() override;
+     void                                     onPositioningReply(const SDecorationPositioningReply& reply) override;
+-    void                                     draw(PHLMONITOR monitor, float const& alpha) override;
++    void                                     draw(Render::CRenderContext& ctx, PHLMONITOR monitor, float const& alpha, const Render::SWindowRenderPresentation&) override;
+     [[nodiscard]] eDecorationType            getDecorationType() override;
+     void                                     updateWindow(PHLWINDOW window) override;
+     void                                     damageEntire() override;
+@@ -25,7 +25,7 @@ class CGlassDecoration : public IHyprWindowDecoration {
+     [[nodiscard]] std::string                getDisplayName() override;
+ 
+     [[nodiscard]] PHLWINDOW getOwner();
+-    void                    renderPass(PHLMONITOR monitor, const float& alpha);
++    void                    renderPass(Render::CRenderContext& ctx, PHLMONITOR monitor, const float& alpha);
+     void                    onFullscreenStateChanged();
+ 
+     // Content below committed damage in our sample region — resample next frame.
+@@ -38,7 +38,7 @@ class CGlassDecoration : public IHyprWindowDecoration {
+     // this frame. Called identically from CGlassPassElement::needsLiveBlur()
+     // (draw()-time) and from renderPass() itself — safe to call twice, no GL
+     // calls. transformBox is monitor-local physical pixels (see callers).
+-    [[nodiscard]] bool wantsBackgroundResample(PHLMONITOR monitor, const CBox& transformBox) const;
++    [[nodiscard]] bool wantsBackgroundResample(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& transformBox) const;
+ 
+     // Owner test without the shared_ptr copy getOwner() hands out.
+     [[nodiscard]] bool  ownsWindow(const PHLWINDOW& window) const { return m_window == window; }
+@@ -103,7 +103,7 @@ class CGlassDecoration : public IHyprWindowDecoration {
+     // many duplicate copies happened to render, not on the scene.
+     uint64_t m_lastFoldedFrameSerial = 0;
+ 
+-    void               queueGlassPass(float alpha);
++    void               queueGlassPass(Render::CRenderContext& ctx, float alpha);
+     [[nodiscard]] bool isCurrentGlassPass(uint64_t serial, uint32_t index) const {
+         return serial == 0 || (serial == m_glassFrameSerial && index == m_glassQueueIndex);
+     }
+diff --git a/src/GlassLayerCompositeElement.cpp b/src/GlassLayerCompositeElement.cpp
+index b885f8e..869d805 100644
+--- a/src/GlassLayerCompositeElement.cpp
++++ b/src/GlassLayerCompositeElement.cpp
+@@ -7,14 +7,14 @@
+ CGlassLayerCompositeElement::CGlassLayerCompositeElement(const SGlassLayerCompositeData& data)
+     : m_data(data) {}
+ 
+-std::vector<UP<IPassElement>> CGlassLayerCompositeElement::draw() {
++std::vector<UP<IPassElement>> CGlassLayerCompositeElement::draw(Render::CRenderContext& ctx) {
+     if (m_data.layerState && m_data.layerState->getLayerSurface())
+-        m_data.layerState->compositeAndRestore(g_pHyprRenderer->m_renderData.pMonitor.lock(), m_data.alpha, m_data.maskSource);
++        m_data.layerState->compositeAndRestore(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha, m_data.maskSource);
+ 
+     return {};
+ }
+ 
+-std::optional<CBox> CGlassLayerCompositeElement::boundingBox() {
++std::optional<CBox> CGlassLayerCompositeElement::boundingBox(Render::CRenderContext& ctx) {
+     if (!m_data.layerState)
+         return std::nullopt;
+ 
+@@ -24,11 +24,11 @@ std::optional<CBox> CGlassLayerCompositeElement::boundingBox() {
+ 
+     // Same helper as CGlassLayerPassElement::boundingBox(), so the pre- and
+     // post-surface elements never disagree about the layer's box.
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++    const auto monitor = ctx.m_data.pMonitor.lock();
+     return LayerGeometry::computePaddedLogicalLayerBox(layerSurface, monitor, GlassRenderer::SAMPLE_PADDING_PX);
+ }
+ 
+-bool CGlassLayerCompositeElement::needsLiveBlur() {
++bool CGlassLayerCompositeElement::needsLiveBlur(Render::CRenderContext&) {
+     // Always false: Hyprland's CRenderPass::render() asserts a bounding box
+     // for any element reporting live blur ("No bounding box for an element
+     // with live blur is illegal", Pass.cpp), and this element's boundingBox()
+@@ -36,6 +36,6 @@ bool CGlassLayerCompositeElement::needsLiveBlur() {
+     return false;
+ }
+ 
+-bool CGlassLayerCompositeElement::needsPrecomputeBlur() {
++bool CGlassLayerCompositeElement::needsPrecomputeBlur(Render::CRenderContext&) {
+     return false;
+ }
+diff --git a/src/GlassLayerCompositeElement.hpp b/src/GlassLayerCompositeElement.hpp
+index c381ceb..af249ae 100644
+--- a/src/GlassLayerCompositeElement.hpp
++++ b/src/GlassLayerCompositeElement.hpp
+@@ -18,10 +18,10 @@ class CGlassLayerCompositeElement : public IPassElement {
+     explicit CGlassLayerCompositeElement(const SGlassLayerCompositeData& data);
+     ~CGlassLayerCompositeElement() override = default;
+ 
+-    std::vector<UP<IPassElement>> draw() override;
+-    [[nodiscard]] bool                needsLiveBlur() override;
+-    [[nodiscard]] bool                needsPrecomputeBlur() override;
+-    [[nodiscard]] std::optional<CBox> boundingBox() override;
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext&) override;
++    [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override;
++    [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override;
+ 
+     [[nodiscard]] const char* passName() override { return "CGlassLayerCompositeElement"; }
+     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
+diff --git a/src/GlassLayerPassElement.cpp b/src/GlassLayerPassElement.cpp
+index b36f8b0..09068c0 100644
+--- a/src/GlassLayerPassElement.cpp
++++ b/src/GlassLayerPassElement.cpp
+@@ -8,19 +8,19 @@
+ CGlassLayerPassElement::CGlassLayerPassElement(const SGlassLayerPassData& data)
+     : m_data(data) {}
+ 
+-std::vector<UP<IPassElement>> CGlassLayerPassElement::draw() {
++std::vector<UP<IPassElement>> CGlassLayerPassElement::draw(Render::CRenderContext& ctx) {
+     // debug:mode = hints_only: keep every hint below but do none of the GL
+     // work, to isolate the render pass's own cost from the glass pipeline's.
+     if (currentDebugMode() == EDebugMode::HINTS_ONLY)
+         return {};
+ 
+     if (m_data.layerState && m_data.layerState->getLayerSurface())
+-        m_data.layerState->sampleAndRedirect(g_pHyprRenderer->m_renderData.pMonitor.lock(), m_data.alpha);
++        m_data.layerState->sampleAndRedirect(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha);
+ 
+     return {};
+ }
+ 
+-std::optional<CBox> CGlassLayerPassElement::paddedLogicalBox() const {
++std::optional<CBox> CGlassLayerPassElement::paddedLogicalBox(Render::CRenderContext& ctx) const {
+     if (!m_data.layerState)
+         return std::nullopt;
+ 
+@@ -28,15 +28,15 @@ std::optional<CBox> CGlassLayerPassElement::paddedLogicalBox() const {
+     if (!layerSurface)
+         return std::nullopt;
+ 
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++    const auto monitor = ctx.m_data.pMonitor.lock();
+     return LayerGeometry::computePaddedLogicalLayerBox(layerSurface, monitor, GlassRenderer::SAMPLE_PADDING_PX);
+ }
+ 
+-std::optional<CBox> CGlassLayerPassElement::boundingBox() {
+-    return paddedLogicalBox();
++std::optional<CBox> CGlassLayerPassElement::boundingBox(Render::CRenderContext& ctx) {
++    return paddedLogicalBox(ctx);
+ }
+ 
+-bool CGlassLayerPassElement::needsLiveBlur() {
++bool CGlassLayerPassElement::needsLiveBlur(Render::CRenderContext& ctx) {
+     // debug:mode = gl_work_only: run the GL pipeline but withhold these
+     // hints, isolating their render-pass cost from the pipeline's own GL cost.
+     if (currentDebugMode() == EDebugMode::GL_WORK_ONLY)
+@@ -52,14 +52,14 @@ bool CGlassLayerPassElement::needsLiveBlur() {
+     // CRenderPass::render() asserts a bounding box for any element reporting
+     // live blur ("No bounding box for an element with live blur is illegal",
+     // Pass.cpp) and aborts the compositor if it's absent.
+-    return paddedLogicalBox().has_value();
++    return paddedLogicalBox(ctx).has_value();
+ }
+ 
+-bool CGlassLayerPassElement::needsPrecomputeBlur() {
++bool CGlassLayerPassElement::needsPrecomputeBlur(Render::CRenderContext&) {
+     return false;
+ }
+ 
+-bool CGlassLayerPassElement::disableSimplification() {
++bool CGlassLayerPassElement::disableSimplification(Render::CRenderContext&) {
+     // Left enabled, including under debug:mode = gl_work_only: an element whose
+     // padded box misses the render pass's damage is safely discarded here — no
+     // partial-box artifact, same reasoning as CGlassPassElement. The post-surface
+diff --git a/src/GlassLayerPassElement.hpp b/src/GlassLayerPassElement.hpp
+index a256e1a..a217fa0 100644
+--- a/src/GlassLayerPassElement.hpp
++++ b/src/GlassLayerPassElement.hpp
+@@ -17,11 +17,11 @@ class CGlassLayerPassElement : public IPassElement {
+     explicit CGlassLayerPassElement(const SGlassLayerPassData& data);
+     ~CGlassLayerPassElement() override = default;
+ 
+-    std::vector<UP<IPassElement>> draw() override;
+-    [[nodiscard]] bool                needsLiveBlur() override;
+-    [[nodiscard]] bool                needsPrecomputeBlur() override;
+-    [[nodiscard]] std::optional<CBox> boundingBox() override;
+-    [[nodiscard]] bool                disableSimplification() override;
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override;
++    [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                disableSimplification(Render::CRenderContext&) override;
+ 
+     [[nodiscard]] const char* passName() override { return "CGlassLayerPassElement"; }
+     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
+@@ -29,7 +29,7 @@ class CGlassLayerPassElement : public IPassElement {
+   private:
+     // Shared by boundingBox() and needsLiveBlur() so they can never disagree
+     // about whether a box exists — see needsLiveBlur()'s comment.
+-    [[nodiscard]] std::optional<CBox> paddedLogicalBox() const;
++    [[nodiscard]] std::optional<CBox> paddedLogicalBox(Render::CRenderContext& ctx) const;
+ 
+     SGlassLayerPassData m_data;
+ };
+diff --git a/src/GlassLayerSurface.cpp b/src/GlassLayerSurface.cpp
+index ce7b55b..6ef7ded 100644
+--- a/src/GlassLayerSurface.cpp
++++ b/src/GlassLayerSurface.cpp
+@@ -257,7 +257,7 @@ void CGlassLayerSurface::markBackgroundDirty() {
+     damageSampleRegion();
+ }
+ 
+-void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
++void CGlassLayerSurface::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha) {
+     auto& shaderManager = g_pGlobalState->shaderManager;
+     shaderManager.initializeIfNeeded();
+ 
+@@ -268,7 +268,7 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+     if (!layerSurface)
+         return;
+ 
+-    auto source = g_pHyprRenderer->m_renderData.currentFB;
++    auto source = ctx.m_data.currentFB;
+     if (!source)
+         return;
+ 
+@@ -300,7 +300,7 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+     // temp-FBO redirect/clear that always runs: GL forbids a concurrent
+     // GL_TIME_ELAPSED query, so on a cache miss the SampleBackground/
+     // BlurBackground brackets those calls open underneath this one just no-op.
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::LayerSample);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::LayerSample);
+     const MONITORID monitorId = monitor ? monitor->m_id : -1; // -1 mirrors Hyprland's own MONITOR_INVALID
+ 
+     // Decide whether we need to re-sample and re-blur the background.
+@@ -325,7 +325,7 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+ 
+     const CBox sampleBox     = regionSampleBox.value_or(transformBox);
+     const bool sampleCovered = !backgroundChanged ||
+-                               GlassRenderer::sampleRegionCovered(sampleBox, source, g_pHyprRenderer->m_renderData.damage);
++                               GlassRenderer::sampleRegionCovered(sampleBox, source, ctx.m_data.damage);
+ 
+     if (!layerSurface->mapped()) {
+         // During fade-out, re-sampling captures stale pixels. Reuse cached sample.
+@@ -351,7 +351,7 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+         } else if (mac) {
+             // Full-resolution sample, then the fitted two-scale Gaussian: blur
+             // to sigma1, keep that as the narrow texture, continue to sigma2.
+-            GlassRenderer::sampleBackground(m_sampleFramebuffer, source, sampleBox, m_samplePaddingRatio, 1);
++            GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, sampleBox, m_samplePaddingRatio, 1);
+             const float tint  = currentMacTint();
+             const auto  tp    = mac->controlProfile ? MacGlass::paramsForControl(tint) : MacGlass::paramsForTint(tint);
+             const auto  full  = mac->controlProfile ? MacGlass::paramsForControl(1.0f) : MacGlass::paramsForTint(1.0f);
+@@ -359,9 +359,9 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+             const bool  blurSet = mac->material.blur[0] > 0.0f;
+             const float s1    = (blurSet ? mac->material.blur[0] * tp.blur.s1 / full.blur.s1 : tp.blur.s1) * scale;
+             const float s2    = (blurSet ? mac->material.blur[1] * tp.blur.s2 / full.blur.s2 : tp.blur.s2) * scale;
+-            GlassRenderer::macBlur(m_sampleFramebuffer, s1, source, true);
++            GlassRenderer::macBlur(ctx, m_sampleFramebuffer, s1, source, true);
+             GlassRenderer::copyFramebuffer(m_sampleFramebuffer, m_macNarrowFramebuffer, source);
+-            GlassRenderer::macBlur(m_sampleFramebuffer, std::sqrt(std::max(s2 * s2 - s1 * s1, 0.0f)), source);
++            GlassRenderer::macBlur(ctx, m_sampleFramebuffer, std::sqrt(std::max(s2 * s2 - s1 * s1, 0.0f)), source);
+             m_lastMacTint         = tint;
+             m_lastMacControlProfile = mac->controlProfile;
+             m_lastMacBlur           = mac->material.blur;
+@@ -371,23 +371,23 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+         } else {
+         const bool isDark          = resolveThemeIsDark();
+         const std::string preset   = resolvePresetName();
+-        const SResolveContext ctx  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
++        const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+-        float blurStrength   = resolvePresetFloat(ctx, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++        float blurStrength   = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+         int downscale        = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
+ 
+-        GlassRenderer::sampleBackground(m_sampleFramebuffer, source, regionSampleBox.value_or(transformBox), m_samplePaddingRatio, downscale);
++        GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, sampleBox, m_samplePaddingRatio, downscale);
+ 
+         float blurRadius     = blurStrength * 12.0f / downscale;
+-        int blurIterations   = std::clamp(static_cast<int>(resolvePresetInt(ctx, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++        int blurIterations   = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
+ 
+-        if (ctx.config.blurFold && **ctx.config.blurFold) {
++        if (resolveContext.config.blurFold && **resolveContext.config.blurFold) {
+             const GlassRenderer::SFoldedBlur folded = GlassRenderer::foldBlurPasses(blurRadius, blurIterations);
+             blurRadius     = folded.radius;
+             blurIterations = folded.iterations;
+         }
+ 
+-        GlassRenderer::blurBackground(m_sampleFramebuffer, blurRadius, blurIterations, source);
++        GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blurRadius, blurIterations, source);
+ 
+         m_hasCachedSample      = true;
+         m_lastSceneGeneration  = currentGeneration;
+@@ -421,7 +421,7 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+ 
+     m_savedCurrentFB = source;
+ 
+-    g_pHyprRenderer->m_renderData.currentFB = m_surfaceTempFramebuffer;
++    ctx.m_data.currentFB = m_surfaceTempFramebuffer;
+     glBindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(m_surfaceTempFramebuffer.get())->getFBID());
+ 
+     // Unpadded: the composite quad only ever reads transformBox (rawBox, never
+@@ -433,19 +433,19 @@ void CGlassLayerSurface::sampleAndRedirect(PHLMONITOR monitor, float alpha) {
+ 
+     if (std::isfinite(clearBox.x) && std::isfinite(clearBox.y) && std::isfinite(clearBox.w) && std::isfinite(clearBox.h) &&
+         clearBox.w > 0.0 && clearBox.h > 0.0) {
+-        g_pHyprOpenGL->scissor(clearBox, false);
++        g_pHyprOpenGL->scissor(ctx, clearBox, false);
+         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+         glClear(GL_COLOR_BUFFER_BIT);
+-        g_pHyprOpenGL->scissor(nullptr);
++        g_pHyprOpenGL->scissor(ctx, nullptr);
+     }
+ 
+     m_redirectedThisFrame = true;
+ }
+ 
+-void CGlassLayerSurface::compositeAndRestore(PHLMONITOR monitor, float alpha, EMaskSource maskSource) {
++void CGlassLayerSurface::compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource) {
+     // Restore the original currentFB before compositing
+     if (m_savedCurrentFB) {
+-        g_pHyprRenderer->m_renderData.currentFB = m_savedCurrentFB;
++        ctx.m_data.currentFB = m_savedCurrentFB;
+         glBindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(m_savedCurrentFB.get())->getFBID());
+         m_savedCurrentFB.reset();
+     }
+@@ -467,7 +467,7 @@ void CGlassLayerSurface::compositeAndRestore(PHLMONITOR monitor, float alpha, EM
+     if (!layerSurface)
+         return;
+ 
+-    auto target = g_pHyprRenderer->m_renderData.currentFB;
++    auto target = ctx.m_data.currentFB;
+     if (!target)
+         return;
+ 
+@@ -478,16 +478,16 @@ void CGlassLayerSurface::compositeAndRestore(PHLMONITOR monitor, float alpha, EM
+     // Brackets mask setup + the applyGlassEffect call below; that call's own
+     // ApplyGlassEffect bracket sees this one already open and no-ops instead
+     // of nesting (GL forbids concurrent GL_TIME_ELAPSED queries).
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::LayerComposite);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::LayerComposite);
+     if (monitor)
+         Diagnostics::recordLayerGlassDraw(monitor->m_id);
+ 
+     CBox rawBox       = *layerBox;
+     CBox transformBox = transformedLayerBox(rawBox, monitor);
+ 
+-    const bool isDark          = resolveThemeIsDark();
+-    const std::string preset   = resolvePresetName();
+-    const SResolveContext ctx  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
++    const bool isDark                     = resolveThemeIsDark();
++    const std::string preset              = resolvePresetName();
++    const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+     float cornerRadius  = 0.0f;
+     float roundingPower = 2.0f;
+@@ -569,7 +569,7 @@ void CGlassLayerSurface::compositeAndRestore(PHLMONITOR monitor, float alpha, EM
+     }
+ 
+     if (const auto* mac = macShape(); mac && !mac->apple.empty() && maskSource == EMaskSource::ALPHA_THRESHOLD) {
+-        compositeApple(monitor, *mac, alpha, rawBox, transformBox, maskInfo);
++        compositeApple(ctx, monitor, *mac, alpha, rawBox, transformBox, maskInfo);
+         return;
+     }
+ 
+@@ -589,35 +589,36 @@ void CGlassLayerSurface::compositeAndRestore(PHLMONITOR monitor, float alpha, EM
+             .rectCount    = mac->rectCount,
+             .material     = mac->material,
+         };
+-        const auto workDesc = g_pHyprRenderer->workBufferImageDescription();
++        const auto workDesc = g_pHyprRenderer->workBufferImageDescription(ctx);
+         const auto tf       = workDesc->value().transferFunction;
+         draw.sdrGamma22     = NColorManagement::getDefaultImageDescription()->value().transferFunction == NColorManagement::CM_TRANSFER_FUNCTION_GAMMA22;
+         if (tf == NColorManagement::CM_TRANSFER_FUNCTION_EXT_LINEAR) {
+-            const auto cm = g_pHyprRenderer->getCMSettings(NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
++            const auto cm = g_pHyprRenderer->getCMSettings(ctx, NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
+                                                            monitor->m_sdrMinLuminance, monitor->m_sdrMaxLuminance);
+             const float range = std::max(cm.dstTFRange.max - cm.dstTFRange.min, 1e-6f);
+             draw.workLinear   = true;
+             draw.workBlack    = (cm.srcTFRange.min - cm.dstTFRange.min) / range * cm.sdrBrightnessMultiplier;
+             draw.workWhite    = (cm.srcTFRange.max - cm.dstTFRange.min) / range * cm.sdrBrightnessMultiplier;
+         }
+-        GlassRenderer::applyMacGlass(m_sampleFramebuffer, m_macNarrowFramebuffer, target, rawBox, transformBox, alpha, m_samplePaddingRatio, maskInfo, draw);
++        GlassRenderer::applyMacGlass(ctx, m_sampleFramebuffer, m_macNarrowFramebuffer, target, rawBox, transformBox, alpha, m_samplePaddingRatio, maskInfo, draw);
+         return;
+     }
+ 
+     // The glass shader composites both the glass effect and the surface content
+     // in a single pass: glass behind, surface on top, using the temp FBO alpha.
+-    GlassRenderer::applyGlassEffect(m_sampleFramebuffer, target,
++    GlassRenderer::applyGlassEffect(ctx,
++                                     m_sampleFramebuffer, target,
+                                      rawBox, transformBox, alpha,
+                                      std::array<float, 4>{cornerRadius, cornerRadius, cornerRadius, cornerRadius},
+-                                     roundingPower, m_samplePaddingRatio, ctx,
++                                     roundingPower, m_samplePaddingRatio, resolveContext,
+                                      &maskInfo);
+ }
+ 
+-void CGlassLayerSurface::compositeApple(PHLMONITOR monitor, const SMacLayerShape& mac, float alpha, const CBox& rawBox, const CBox& transformBox,
++void CGlassLayerSurface::compositeApple(Render::CRenderContext& ctx, PHLMONITOR monitor, const SMacLayerShape& mac, float alpha, const CBox& rawBox, const CBox& transformBox,
+                                         const GlassRenderer::SMaskInfo& mask) {
+     const auto* preset = AppleGlass::preset(mac.apple);
+     const auto  layerSurface = m_layerSurface.lock();
+-    auto        target = g_pHyprRenderer->m_renderData.currentFB;
++    auto        target = ctx.m_data.currentFB;
+     if (!preset || !layerSurface || !target || !monitor)
+         return;
+     auto params = AppleGlass::paramsForTint(mac.apple, currentMacTint());
+@@ -650,10 +651,10 @@ void CGlassLayerSurface::compositeApple(PHLMONITOR monitor, const SMacLayerShape
+         if (!m_appleStates[i])
+             m_appleStates[i] = std::make_shared<AppleGlass::CState>();
+         const auto& [box, radius] = shapes[i];
+-        m_appleStates[i]->draw(monitor, params, box, {radius, radius, radius, radius}, std::nullopt, 0.0f, alpha, resample);
++        m_appleStates[i]->draw(ctx, monitor, params, box, {radius, radius, radius, radius}, std::nullopt, 0.0f, alpha, resample);
+     }
+ 
+-    AppleGlass::drawNeutralCards(monitor, mac.neutral, rawBox, mac.inset, alpha);
++    AppleGlass::drawNeutralCards(ctx, monitor, mac.neutral, rawBox, mac.inset, alpha);
+     // Client surface on top.
+     auto&      shaders = g_pGlobalState->shaderManager;
+     const auto glTarget = dynamic_cast<Render::GL::CGLFramebuffer*>(target.get());
+@@ -679,7 +680,7 @@ void CGlassLayerSurface::compositeApple(PHLMONITOR monitor, const SMacLayerShape
+ 
+     CBox       quad      = rawBox;
+     const auto transform = Math::wlTransformToHyprutils(Math::invertTransform(monitor->m_transform));
+-    Mat3x3     glMatrix  = g_pHyprRenderer->projectBoxToTarget(quad, transform);
++    Mat3x3     glMatrix  = g_pHyprRenderer->projectBoxToTarget(ctx, quad, transform);
+     glMatrix.transpose();
+     glBindFramebuffer(GL_FRAMEBUFFER, glTarget->getFBID());
+     auto shader = g_pHyprOpenGL->useShader(shaders.appleSurfaceShader);
+@@ -716,12 +717,12 @@ void CGlassLayerSurface::compositeApple(PHLMONITOR monitor, const SMacLayerShape
+         glUniform4fv(loc("placeholderRects[0]"), 2, regions);
+     }
+     {
+-        const auto workDesc = g_pHyprRenderer->workBufferImageDescription();
++        const auto workDesc = g_pHyprRenderer->workBufferImageDescription(ctx);
+         const bool gamma22  = NColorManagement::getDefaultImageDescription()->value().transferFunction == NColorManagement::CM_TRANSFER_FUNCTION_GAMMA22;
+         bool       linear = false;
+         float      black = 0.0f, white = 1.0f;
+         if (workDesc->value().transferFunction == NColorManagement::CM_TRANSFER_FUNCTION_EXT_LINEAR) {
+-            const auto cm = g_pHyprRenderer->getCMSettings(NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
++            const auto cm = g_pHyprRenderer->getCMSettings(ctx, NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
+                                                            monitor->m_sdrMinLuminance, monitor->m_sdrMaxLuminance);
+             const float range = std::max(cm.dstTFRange.max - cm.dstTFRange.min, 1e-6f);
+             linear = true;
+@@ -735,12 +736,12 @@ void CGlassLayerSurface::compositeApple(PHLMONITOR monitor, const SMacLayerShape
+     }
+     g_pHyprRenderer->blend(true);
+     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+-    CBox damageExtents = g_pHyprRenderer->m_renderData.damage.copy().intersect(transformBox).getExtents();
++    CBox damageExtents = ctx.m_data.damage.copy().intersect(transformBox).getExtents();
+     if (damageExtents.w > 0 && damageExtents.h > 0) {
+         glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
+-        g_pHyprOpenGL->scissor(damageExtents);
++        g_pHyprOpenGL->scissor(ctx, damageExtents);
+         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+-        g_pHyprOpenGL->scissor(nullptr);
++        g_pHyprOpenGL->scissor(ctx, nullptr);
+         glBindVertexArray(0);
+     }
+     glActiveTexture(GL_TEXTURE1);
+diff --git a/src/GlassLayerSurface.hpp b/src/GlassLayerSurface.hpp
+index d3cb2ff..4f9026c 100644
+--- a/src/GlassLayerSurface.hpp
++++ b/src/GlassLayerSurface.hpp
+@@ -18,10 +18,10 @@ class CGlassLayerSurface {
+     enum class EMaskSource { ALPHA_THRESHOLD, PROTOCOL_REGION, NONE };
+ 
+     // Phase 1 (pre-surface): sample+blur background, redirect currentFB → temp FBO
+-    void sampleAndRedirect(PHLMONITOR monitor, float alpha);
++    void sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha);
+ 
+     // Phase 2 (post-surface): restore currentFB, apply glass masked by temp FBO, blit surface
+-    void compositeAndRestore(PHLMONITOR monitor, float alpha, EMaskSource maskSource);
++    void compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, float alpha, EMaskSource maskSource);
+ 
+     void damageIfMoved();
+ 
+@@ -67,7 +67,7 @@ class CGlassLayerSurface {
+     // additive placeholder ink.
+     std::vector<std::shared_ptr<AppleGlass::CState>> m_appleStates;
+     SP<Render::IFramebuffer>                         m_appleBgFramebuffer;
+-    void compositeApple(PHLMONITOR monitor, const SMacLayerShape& mac, float alpha, const CBox& rawBox, const CBox& transformBox,
++    void compositeApple(Render::CRenderContext& ctx, PHLMONITOR monitor, const SMacLayerShape& mac, float alpha, const CBox& rawBox, const CBox& transformBox,
+                         const GlassRenderer::SMaskInfo& mask);
+     Vector2D     m_samplePaddingRatio;
+     bool         m_hasCachedSample = false;
+diff --git a/src/GlassPassElement.cpp b/src/GlassPassElement.cpp
+index b3ed73f..de31312 100644
+--- a/src/GlassPassElement.cpp
++++ b/src/GlassPassElement.cpp
+@@ -10,7 +10,7 @@
+ CGlassPassElement::CGlassPassElement(const SGlassPassData& data)
+     : m_data(data) {}
+ 
+-std::vector<UP<IPassElement>> CGlassPassElement::draw() {
++std::vector<UP<IPassElement>> CGlassPassElement::draw(Render::CRenderContext& ctx) {
+     // debug:mode = hints_only: keep every hint below (damage, live blur,
+     // simplification bypass) but do none of the GL work, to isolate the
+     // render pass's own cost from the glass pipeline's.
+@@ -26,12 +26,12 @@ std::vector<UP<IPassElement>> CGlassPassElement::draw() {
+     if (!m_data.decoration->isCurrentGlassPass(m_data.frameSerial, m_data.queueIndex))
+         return {};
+ 
+-    m_data.decoration->renderPass(g_pHyprRenderer->m_renderData.pMonitor.lock(), m_data.alpha);
++    m_data.decoration->renderPass(ctx, ctx.m_data.pMonitor.lock(), m_data.alpha);
+ 
+     return {};
+ }
+ 
+-std::optional<CBox> CGlassPassElement::paddedLogicalBox() const {
++std::optional<CBox> CGlassPassElement::paddedLogicalBox(Render::CRenderContext& ctx) const {
+     if (!m_data.decoration.valid())
+         return std::nullopt;
+ 
+@@ -39,7 +39,7 @@ std::optional<CBox> CGlassPassElement::paddedLogicalBox() const {
+     if (!window)
+         return std::nullopt;
+ 
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++    const auto monitor = ctx.m_data.pMonitor.lock();
+     auto box = WindowGeometry::computeWindowBox(window, monitor);
+     if (!box)
+         return std::nullopt;
+@@ -55,11 +55,11 @@ std::optional<CBox> CGlassPassElement::paddedLogicalBox() const {
+     return box;
+ }
+ 
+-std::optional<CBox> CGlassPassElement::boundingBox() {
+-    return paddedLogicalBox();
++std::optional<CBox> CGlassPassElement::boundingBox(Render::CRenderContext& ctx) {
++    return paddedLogicalBox(ctx);
+ }
+ 
+-bool CGlassPassElement::needsLiveBlur() {
++bool CGlassPassElement::needsLiveBlur(Render::CRenderContext& ctx) {
+     // debug:mode = gl_work_only: run the GL pipeline but withhold these
+     // hints, isolating their render-pass cost (full re-render) from the
+     // pipeline's own GL cost.
+@@ -72,10 +72,10 @@ bool CGlassPassElement::needsLiveBlur() {
+     // Pass.cpp) and aborts the compositor if it's absent. A truthy result
+     // here also guarantees the decoration, its window and its monitor are
+     // all valid, since paddedLogicalBox() checks each of them.
+-    if (!paddedLogicalBox().has_value())
++    if (!paddedLogicalBox(ctx).has_value())
+         return false;
+ 
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++    const auto monitor = ctx.m_data.pMonitor.lock();
+     const auto window   = m_data.decoration->getOwner();
+     if (!monitor || !window)
+         return false;
+@@ -88,14 +88,14 @@ bool CGlassPassElement::needsLiveBlur() {
+     // needs a fresh sample this frame — a cache hit needs neither (see the
+     // "Cache hit" case in renderPass()). Transformed like renderPass()'s own
+     // box so the two calls agree on 90/270-degree-rotated monitors too.
+-    return m_data.decoration->wantsBackgroundResample(monitor, WindowGeometry::applyMonitorTransform(*box, monitor));
++    return m_data.decoration->wantsBackgroundResample(ctx, monitor, WindowGeometry::applyMonitorTransform(*box, monitor));
+ }
+ 
+-bool CGlassPassElement::needsPrecomputeBlur() {
++bool CGlassPassElement::needsPrecomputeBlur(Render::CRenderContext&) {
+     return false;
+ }
+ 
+-bool CGlassPassElement::disableSimplification() {
++bool CGlassPassElement::disableSimplification(Render::CRenderContext&) {
+     // Left enabled, including under debug:mode = gl_work_only: an element
+     // whose padded box misses the render pass's damage is safely discarded.
+     // One that survives discard still draws its whole box, so needsLiveBlur
+@@ -103,14 +103,14 @@ bool CGlassPassElement::disableSimplification() {
+     return false;
+ }
+ 
+-void CGlassPassElement::discard() {
++void CGlassPassElement::discard(Render::CRenderContext& ctx) {
+     // CRenderPass::render() calls this in place of draw() for an element
+     // simplify() dropped — renderPass() never runs for it, so it's otherwise
+     // invisible to every other counter this file records. The only way
+     // `hyprctl hyprglass stats` can show how many glass windows exist versus
+     // how many are actually being kept current.
+-    if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++    if (const auto monitor = ctx.m_data.pMonitor.lock())
+         Diagnostics::recordWindowPassDiscarded(monitor->m_id);
+ 
+-    IPassElement::discard();
++    IPassElement::discard(ctx);
+ }
+diff --git a/src/GlassPassElement.hpp b/src/GlassPassElement.hpp
+index ea29520..adb203a 100644
+--- a/src/GlassPassElement.hpp
++++ b/src/GlassPassElement.hpp
+@@ -21,12 +21,12 @@ class CGlassPassElement : public IPassElement {
+     explicit CGlassPassElement(const SGlassPassData& data);
+     ~CGlassPassElement() override = default;
+ 
+-    std::vector<UP<IPassElement>> draw() override;
+-    [[nodiscard]] bool                needsLiveBlur() override;
+-    [[nodiscard]] bool                needsPrecomputeBlur() override;
+-    [[nodiscard]] std::optional<CBox> boundingBox() override;
+-    [[nodiscard]] bool                disableSimplification() override;
+-    void                               discard() override;
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override;
++    [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                disableSimplification(Render::CRenderContext&) override;
++    void                               discard(Render::CRenderContext& ctx) override;
+ 
+     [[nodiscard]] const char* passName() override { return "CGlassPassElement"; }
+     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
+@@ -34,7 +34,7 @@ class CGlassPassElement : public IPassElement {
+   private:
+     // Shared by boundingBox() and needsLiveBlur() so they can never disagree
+     // about whether a box exists — see needsLiveBlur()'s comment.
+-    [[nodiscard]] std::optional<CBox> paddedLogicalBox() const;
++    [[nodiscard]] std::optional<CBox> paddedLogicalBox(Render::CRenderContext& ctx) const;
+ 
+     SGlassPassData m_data;
+ };
+diff --git a/src/GlassRenderer.cpp b/src/GlassRenderer.cpp
+index f74a8fe..7572664 100644
+--- a/src/GlassRenderer.cpp
++++ b/src/GlassRenderer.cpp
+@@ -87,12 +87,12 @@ SFoldedBlur foldBlurPasses(float radius, int iterations) noexcept {
+     return {totalRadius / std::sqrt(static_cast<float>(foldedIterations)), foldedIterations};
+ }
+ 
+-void sampleBackground(SP<Render::IFramebuffer>& sampleFramebuffer, SP<Render::IFramebuffer> sourceFramebuffer,
+-                       CBox box, Vector2D& outPaddingRatio, int downscale) {
++void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer,
++                       SP<Render::IFramebuffer> sourceFramebuffer, CBox box, Vector2D& outPaddingRatio, int downscale) {
+     if (!sourceFramebuffer)
+         return;
+ 
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::SampleBackground);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::SampleBackground);
+ 
+     const int  pad = SAMPLE_PADDING_PX;
+     const auto map = sampleMapFor(box, downscale);
+@@ -103,7 +103,7 @@ void sampleBackground(SP<Render::IFramebuffer>& sampleFramebuffer, SP<Render::IF
+     // Full-res source pixels this call blits, before any downscale — what the
+     // GPU actually reads off the source framebuffer, not the (possibly
+     // half-res) destination the sample FBO ends up holding.
+-    if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++    if (const auto monitor = ctx.m_data.pMonitor.lock())
+         Diagnostics::recordSampledPixels(monitor->m_id, static_cast<double>(fullWidth) * static_cast<double>(fullHeight));
+ 
+     int sampleWidth  = map.width;
+@@ -193,8 +193,8 @@ void sampleBackground(SP<Render::IFramebuffer>& sampleFramebuffer, SP<Render::IF
+     }
+ }
+ 
+-void blendOwnContent(SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window, PHLMONITOR monitor,
+-                      const CBox& box, int downscale, float amount, float cornerRadius, float roundingPower) {
++void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
++                      PHLMONITOR monitor, const CBox& box, int downscale, float amount, float cornerRadius, float roundingPower) {
+     if (amount <= 0.0f || !sampleFramebuffer || !window || !monitor)
+         return;
+ 
+@@ -222,48 +222,24 @@ void blendOwnContent(SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW wind
+     if (fbSize.x != map.width || fbSize.y != map.height)
+         return;
+ 
+-    auto& renderData = g_pHyprRenderer->m_renderData;
++    auto& renderData = ctx.m_data;
+ 
+     // Leave the caller the state sampleBackground leaves: scissor off, viewport from
+     // the re-bound framebuffer's own size (monitor sizes are wrong here, #41).
+-    // Declared before the FB guard so it runs after that framebuffer is back, on the
+-    // throwing path too.
++    // Declared before the framebuffer/draw-state guards so it runs last.
++    // By then currentFB and the GL framebuffer binding have been restored.
+     const Hyprutils::Utils::CScopeGuard restoreGLState([&] {
+-        g_pHyprOpenGL->scissor(nullptr);
++        g_pHyprOpenGL->scissor(ctx, nullptr);
+         if (const auto& restored = renderData.currentFB)
+             g_pHyprOpenGL->setViewport(0, 0, static_cast<int>(restored->m_size.x), static_cast<int>(restored->m_size.y));
+     });
+ 
+-    auto guard = g_pHyprRenderer->bindTempFB(sampleFramebuffer);
+-
+-    const auto  savedProjection      = renderData.projectionType;
+-    const auto  savedFbSize          = renderData.fbSize;
+-    const auto  savedRenderModif     = renderData.renderModif;
+-    const auto  savedWindow          = renderData.currentWindow;
+-    const auto  savedSurface         = renderData.surface;
+-    const auto  savedClipBox         = renderData.clipBox;
+-    const auto  savedUVTopLeft       = renderData.primarySurfaceUVTopLeft;
+-    const auto  savedUVBottomRight   = renderData.primarySurfaceUVBottomRight;
+-    const bool  savedTransformDamage = renderData.transformDamage;
+-
+-    // draw() allocates a pass element per surface, so the restores must survive a
+-    // throw: every later element would otherwise project through the sample size.
+-    // Only render data, no GL state, so running after the FB rebind below is safe.
+-    const Hyprutils::Utils::CScopeGuard restoreRenderData([&] {
+-        renderData.primarySurfaceUVBottomRight = savedUVBottomRight;
+-        renderData.primarySurfaceUVTopLeft     = savedUVTopLeft;
+-        renderData.clipBox                     = savedClipBox;
+-        renderData.surface                     = savedSurface;
+-        renderData.currentWindow               = savedWindow;
+-        renderData.renderModif                 = savedRenderModif;
+-        renderData.transformDamage             = savedTransformDamage;
+-        // before setProjectionType: RPT_FB recomputes the projection from fbSize
+-        renderData.fbSize = savedFbSize;
+-        g_pHyprRenderer->setProjectionType(savedProjection);
+-    });
++    Render::GL::CFramebufferBindingGuard bindings{g_pHyprRenderer->glBackend()};
++    auto state = ctx.saveDrawState();
++    g_pHyprRenderer->bindFB(ctx, sampleFramebuffer);
+ 
+     renderData.fbSize = fbSize;
+-    g_pHyprRenderer->setProjectionType(Render::RPT_EXPORT);
++    g_pHyprRenderer->setProjectionType(ctx, Render::RPT_EXPORT);
+     // our boxes and damage rects are sample-framebuffer pixels, not monitor space
+     renderData.transformDamage = false;
+     // an overview plugin's modifier would otherwise be applied a second time
+@@ -326,7 +302,7 @@ void blendOwnContent(SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW wind
+                 renderData.primarySurfaceUVBottomRight = Vector2D(-1, -1);
+             }
+ 
+-            g_pHyprRenderer->draw(CTexPassElement::SRenderData{
++            g_pHyprRenderer->draw(ctx, CTexPassElement::SRenderData{
+                 .tex           = texture,
+                 .box           = map.toSample(framebufferBox),
+                 .a             = amount,
+@@ -340,23 +316,21 @@ void blendOwnContent(SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW wind
+             // The texture path tracks no buffer of its own, and the window's real draw
+             // may be discarded as occluded, releasing the buffer we just read.
+             if (surface->m_current.buffer && !surface->m_current.buffer->isSynchronous())
+-                monitor->m_usedAsyncBuffers.emplace_back(surface, surface->m_current.buffer);
++                ctx.m_usedAsyncBuffers.emplace_back(surface, surface->m_current.buffer);
+         },
+         nullptr);
+-
+-    guard.reset();
+ }
+ 
+-void blurBackground(SP<Render::IFramebuffer> sampleFramebuffer, float radius, int iterations,
+-                    SP<Render::IFramebuffer> callerFramebuffer) {
++void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sampleFramebuffer, float radius,
++                     int iterations, SP<Render::IFramebuffer> callerFramebuffer) {
+     auto& shaderManager = g_pGlobalState->shaderManager;
+     if (!sampleFramebuffer || !callerFramebuffer || radius <= 0.0f || iterations <= 0 || !shaderManager.isInitialized())
+         return;
+ 
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::BlurBackground);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::BlurBackground);
+ 
+     // Two ping-pong passes (horizontal, vertical) per iteration.
+-    if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++    if (const auto monitor = ctx.m_data.pMonitor.lock())
+         Diagnostics::recordBlurPasses(monitor->m_id, static_cast<uint64_t>(iterations) * 2);
+ 
+     int width  = static_cast<int>(sampleFramebuffer->m_size.x);
+@@ -426,7 +400,8 @@ void blurBackground(SP<Render::IFramebuffer> sampleFramebuffer, float radius, in
+         static_cast<int>(callerFramebuffer->m_size.y));
+ }
+ 
+-void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
++void applyGlassEffect(Render::CRenderContext& ctx,
++                       SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
+                        CBox& rawBox, CBox& transformedBox,
+                        float alpha, const std::array<float, 4>& radii, float roundingPower,
+                        const Vector2D& paddingRatio, const SResolveContext& resolveContext,
+@@ -434,18 +409,18 @@ void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFr
+     if (!sampleFramebuffer || !targetFramebuffer)
+         return;
+ 
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::ApplyGlassEffect);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::ApplyGlassEffect);
+ 
+-    if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++    if (const auto monitor = ctx.m_data.pMonitor.lock())
+         Diagnostics::recordGlassPixels(monitor->m_id, rawBox.w * rawBox.h);
+ 
+     auto& shaderManager  = g_pGlobalState->shaderManager;
+     const auto& uniforms = shaderManager.glassUniforms;
+ 
+     const auto transform = Math::wlTransformToHyprutils(
+-        Math::invertTransform(g_pHyprRenderer->m_renderData.pMonitor->m_transform));
++        Math::invertTransform(ctx.m_data.pMonitor->m_transform));
+ 
+-    Mat3x3 glMatrix = g_pHyprRenderer->projectBoxToTarget(rawBox, transform);
++    Mat3x3 glMatrix = g_pHyprRenderer->projectBoxToTarget(ctx, rawBox, transform);
+     auto texture    = sampleFramebuffer->getTexture();
+ 
+     glMatrix.transpose();
+@@ -505,7 +480,7 @@ void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFr
+     glUniform1f(uniforms.bevelShadow,         resolvePresetFloat(resolveContext, &SPresetValues::bevelShadow, &SOverridableConfig::bevelShadow));
+ 
+     // bevel width is defined in logical px; scale it to framebuffer px per monitor
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++    const auto monitor = ctx.m_data.pMonitor.lock();
+     glUniform1f(uniforms.monitorScale, monitor && monitor->m_scale > 0.0f ? monitor->m_scale : 1.0f);
+ 
+     uploadThemeUniforms(resolveContext);
+@@ -593,10 +568,10 @@ void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFr
+     // Only finalDamage is copied to the screen, and elementDamage (which finalDamage is a
+     // subset of) already covers every pixel we're visible at, so scissoring to the damage
+     // clips no pixel that would otherwise reach the screen.
+-    CBox damageExtents = g_pHyprRenderer->m_renderData.damage.copy().intersect(rawBox).getExtents();
+-    g_pHyprOpenGL->scissor(damageExtents.w > 0 && damageExtents.h > 0 ? damageExtents : rawBox);
++    CBox damageExtents = ctx.m_data.damage.copy().intersect(rawBox).getExtents();
++    g_pHyprOpenGL->scissor(ctx, damageExtents.w > 0 && damageExtents.h > 0 ? damageExtents : rawBox);
+     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+-    g_pHyprOpenGL->scissor(nullptr);
++    g_pHyprOpenGL->scissor(ctx, nullptr);
+ }
+ 
+ } // namespace GlassRenderer
+@@ -613,7 +588,7 @@ static constexpr std::array<float, 9> MAC_FULLSCREEN_PROJECTION = {
+    -1.0f,-1.0f, 1.0f,
+ };
+ 
+-void macBlur(SP<Render::IFramebuffer> framebuffer, float sigma, SP<Render::IFramebuffer> callerFramebuffer, bool encodeSource) {
++void macBlur(Render::CRenderContext& ctx, SP<Render::IFramebuffer> framebuffer, float sigma, SP<Render::IFramebuffer> callerFramebuffer, bool encodeSource) {
+     auto& shaderManager = g_pGlobalState->shaderManager;
+     if (!framebuffer || !callerFramebuffer || sigma < 0.3f || !shaderManager.isInitialized())
+         return;
+@@ -638,12 +613,12 @@ void macBlur(SP<Render::IFramebuffer> framebuffer, float sigma, SP<Render::IFram
+     shader->setUniformInt(SHADER_TEX, 0);
+     const GLuint program = shader->program();
+     glUniform1f(glGetUniformLocation(program, "sigma"), sigma);
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
+-    const auto workDesc = g_pHyprRenderer->workBufferImageDescription();
++    const auto monitor = ctx.m_data.pMonitor.lock();
++    const auto workDesc = g_pHyprRenderer->workBufferImageDescription(ctx);
+     const bool linear = encodeSource && workDesc->value().transferFunction == NColorManagement::CM_TRANSFER_FUNCTION_EXT_LINEAR;
+     glUniform1i(glGetUniformLocation(program, "sourceLinear"), linear ? 1 : 0);
+     if (linear && monitor) {
+-        const auto cm = g_pHyprRenderer->getCMSettings(NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
++        const auto cm = g_pHyprRenderer->getCMSettings(ctx, NColorManagement::getDefaultImageDescription(), workDesc, nullptr, true,
+                                                        monitor->m_sdrMinLuminance, monitor->m_sdrMaxLuminance);
+         const float range = std::max(cm.dstTFRange.max - cm.dstTFRange.min, 1e-6f);
+         glUniform1f(glGetUniformLocation(program, "sourceBlack"), (cm.srcTFRange.min - cm.dstTFRange.min) / range * cm.sdrBrightnessMultiplier);
+@@ -691,7 +666,7 @@ void copyFramebuffer(SP<Render::IFramebuffer> src, SP<Render::IFramebuffer>& dst
+     glBindFramebuffer(GL_FRAMEBUFFER, fbId(callerFramebuffer));
+ }
+ 
+-void applyMacGlass(SP<Render::IFramebuffer> wideFramebuffer, SP<Render::IFramebuffer> narrowFramebuffer,
++void applyMacGlass(Render::CRenderContext& ctx, SP<Render::IFramebuffer> wideFramebuffer, SP<Render::IFramebuffer> narrowFramebuffer,
+                    SP<Render::IFramebuffer> targetFramebuffer, CBox& rawBox, CBox& transformedBox, float alpha,
+                    const Vector2D& paddingRatio, const SMaskInfo& mask, const SMacDraw& draw) {
+     auto& shaderManager = g_pGlobalState->shaderManager;
+@@ -720,8 +695,8 @@ void applyMacGlass(SP<Render::IFramebuffer> wideFramebuffer, SP<Render::IFramebu
+         tp.refraction = {material.refraction[0], material.refraction[1], material.refraction[2]};
+     const bool rimSet = material.rim[0] >= 0.0f;
+ 
+-    const auto transform = Math::wlTransformToHyprutils(Math::invertTransform(g_pHyprRenderer->m_renderData.pMonitor->m_transform));
+-    Mat3x3     glMatrix  = g_pHyprRenderer->projectBoxToTarget(rawBox, transform);
++    const auto transform = Math::wlTransformToHyprutils(Math::invertTransform(ctx.m_data.pMonitor->m_transform));
++    Mat3x3     glMatrix  = g_pHyprRenderer->projectBoxToTarget(ctx, rawBox, transform);
+     glMatrix.transpose();
+ 
+     glBindFramebuffer(GL_FRAMEBUFFER, fbId(targetFramebuffer));
+@@ -810,10 +785,10 @@ void applyMacGlass(SP<Render::IFramebuffer> wideFramebuffer, SP<Render::IFramebu
+     glUniform1i(loc("sdrGamma22"), draw.sdrGamma22 ? 1 : 0);
+ 
+     glBindVertexArray(shader->getUniformLocation(SHADER_SHADER_VAO));
+-    CBox damageExtents = g_pHyprRenderer->m_renderData.damage.copy().intersect(rawBox).getExtents();
+-    g_pHyprOpenGL->scissor(damageExtents.w > 0 && damageExtents.h > 0 ? damageExtents : rawBox);
++    CBox damageExtents = ctx.m_data.damage.copy().intersect(rawBox).getExtents();
++    g_pHyprOpenGL->scissor(ctx, damageExtents.w > 0 && damageExtents.h > 0 ? damageExtents : rawBox);
+     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+-    g_pHyprOpenGL->scissor(nullptr);
++    g_pHyprOpenGL->scissor(ctx, nullptr);
+ 
+     glActiveTexture(GL_TEXTURE2);
+     glBindTexture(GL_TEXTURE_2D, 0);
+diff --git a/src/GlassRenderer.hpp b/src/GlassRenderer.hpp
+index 9521c3f..65d78b9 100644
+--- a/src/GlassRenderer.hpp
++++ b/src/GlassRenderer.hpp
+@@ -108,20 +108,20 @@ struct SSampleMap {
+ // pixels like `damage`, not the logical space boundingBox() pads in.
+ [[nodiscard]] bool sampleRegionCovered(const CBox& box, const SP<Render::IFramebuffer>& source, const CRegion& damage);
+ 
+-void sampleBackground(SP<Render::IFramebuffer>& sampleFramebuffer, SP<Render::IFramebuffer> sourceFramebuffer,
+-                       CBox box, Vector2D& outPaddingRatio, int downscale = 1);
++void sampleBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer,
++                       SP<Render::IFramebuffer> sourceFramebuffer, CBox box, Vector2D& outPaddingRatio, int downscale = 1);
+ 
+ // Draws the window's own committed surfaces over the sampled background, so the
+ // blur that follows works on a mix of the desktop and the window's own content.
+ // box is the same framebuffer-space box sampleBackground() was given.
+-void blendOwnContent(SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window, PHLMONITOR monitor,
+-                      const CBox& box, int downscale, float amount, float cornerRadius, float roundingPower);
++void blendOwnContent(Render::CRenderContext& ctx, SP<Render::IFramebuffer>& sampleFramebuffer, PHLWINDOW window,
++                      PHLMONITOR monitor, const CBox& box, int downscale, float amount, float cornerRadius, float roundingPower);
+ 
+ // callerFramebuffer is re-bound after the blur ping-pong; the viewport is
+ // restored from its size so it always matches the re-bound framebuffer
+ // (monitor fields would be wrong on 90°/270° transformed monitors).
+-void blurBackground(SP<Render::IFramebuffer> sampleFramebuffer, float radius, int iterations,
+-                    SP<Render::IFramebuffer> callerFramebuffer);
++void blurBackground(Render::CRenderContext& ctx, SP<Render::IFramebuffer> sampleFramebuffer, float radius,
++                     int iterations, SP<Render::IFramebuffer> callerFramebuffer);
+ 
+ // When mask is non-null (layers only), the shader composites the surface content
+ // over the glass effect in a single pass. When mask is null (windows), the shader
+@@ -131,7 +131,8 @@ void blurBackground(SP<Render::IFramebuffer> sampleFramebuffer, float radius, in
+ // Windows and layers pass the same value four times — see CGlassDecoration::
+ // renderPass() and CGlassLayerSurface::compositeAndRestore(); only subsurface
+ // item glass (CGlassSubsurfaceState) ever passes unequal corners.
+-void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
++void applyGlassEffect(Render::CRenderContext& ctx,
++                       SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFramebuffer> targetFramebuffer,
+                        CBox& rawBox, CBox& transformedBox,
+                        float alpha, const std::array<float, 4>& radii, float roundingPower,
+                        const Vector2D& paddingRatio, const SResolveContext& resolveContext,
+@@ -140,7 +141,7 @@ void applyGlassEffect(SP<Render::IFramebuffer> sampleFramebuffer, SP<Render::IFr
+ // ── macOS-fitted glass (MacGlassParams.hpp) ──────────────────────────────────
+ 
+ // In-place exact Gaussian (sigma in sample-framebuffer texels).
+-void macBlur(SP<Render::IFramebuffer> framebuffer, float sigma, SP<Render::IFramebuffer> callerFramebuffer, bool encodeSource = false);
++void macBlur(Render::CRenderContext& ctx, SP<Render::IFramebuffer> framebuffer, float sigma, SP<Render::IFramebuffer> callerFramebuffer, bool encodeSource = false);
+ 
+ // Copies src into dst (reallocated to match), then re-binds callerFramebuffer.
+ void copyFramebuffer(SP<Render::IFramebuffer> src, SP<Render::IFramebuffer>& dst, SP<Render::IFramebuffer> callerFramebuffer);
+@@ -164,7 +165,7 @@ struct SMacDraw {
+     SMacMaterial material{};
+ };
+ 
+-void applyMacGlass(SP<Render::IFramebuffer> wideFramebuffer, SP<Render::IFramebuffer> narrowFramebuffer,
++void applyMacGlass(Render::CRenderContext& ctx, SP<Render::IFramebuffer> wideFramebuffer, SP<Render::IFramebuffer> narrowFramebuffer,
+                    SP<Render::IFramebuffer> targetFramebuffer, CBox& rawBox, CBox& transformedBox, float alpha,
+                    const Vector2D& paddingRatio, const SMaskInfo& mask, const SMacDraw& draw);
+ 
+diff --git a/src/GlassSubsurfaceCompositeElement.cpp b/src/GlassSubsurfaceCompositeElement.cpp
+index e72bb23..8cff491 100644
+--- a/src/GlassSubsurfaceCompositeElement.cpp
++++ b/src/GlassSubsurfaceCompositeElement.cpp
+@@ -2,33 +2,40 @@
+ #include "GlassRenderer.hpp"
+ #include "GlassSubsurfaceState.hpp"
+ #include "SubsurfaceGeometry.hpp"
++#include "RenderGuards.hpp"
+ 
+ CGlassSubsurfaceCompositeElement::CGlassSubsurfaceCompositeElement(SData data)
+     : m_data(std::move(data)) {}
+ 
+-std::vector<UP<IPassElement>> CGlassSubsurfaceCompositeElement::draw() {
++std::vector<UP<IPassElement>> CGlassSubsurfaceCompositeElement::draw(Render::CRenderContext& ctx) {
++    if (RenderGuards::shouldSkipGlass(ctx))
++        return {};
++
+     // CRegion::getExtents() is non-const, so compositeAndRestore() takes the
+     // region by mutable reference — m_data.transformedRegion is this element's
+     // own copy (see main.cpp's hkRenderPassAdd), safe to hand out.
+     if (m_data.state)
+-        m_data.state->compositeAndRestore(m_data.monitor.lock(), m_data.rawBox, m_data.transformBox, m_data.transformedRegion, m_data.alpha);
++        m_data.state->compositeAndRestore(ctx, m_data.monitor.lock(), m_data.rawBox, m_data.transformBox, m_data.transformedRegion, m_data.alpha);
+ 
+     return {};
+ }
+ 
+-std::optional<CBox> CGlassSubsurfaceCompositeElement::boundingBox() {
++std::optional<CBox> CGlassSubsurfaceCompositeElement::boundingBox(Render::CRenderContext& ctx) {
++    if (RenderGuards::shouldSkipGlass(ctx))
++        return std::nullopt;
++
+     // Same helper + inputs as CGlassSubsurfacePassElement::boundingBox(), so the
+     // pre- and post-surface elements never disagree about the item's box.
+     return SubsurfaceGeometry::toPaddedLogicalBox(m_data.itemLogicalBox, m_data.monitor.lock(), GlassRenderer::SAMPLE_PADDING_PX);
+ }
+ 
+-bool CGlassSubsurfaceCompositeElement::needsLiveBlur() {
++bool CGlassSubsurfaceCompositeElement::needsLiveBlur(Render::CRenderContext&) {
+     // Always false — see CGlassLayerCompositeElement::needsLiveBlur() (Pass.cpp
+     // asserts a bounding box for any element reporting live blur, and this
+     // element's boundingBox() can be nullopt if the monitor died mid-frame).
+     return false;
+ }
+ 
+-bool CGlassSubsurfaceCompositeElement::needsPrecomputeBlur() {
++bool CGlassSubsurfaceCompositeElement::needsPrecomputeBlur(Render::CRenderContext&) {
+     return false;
+ }
+diff --git a/src/GlassSubsurfaceCompositeElement.hpp b/src/GlassSubsurfaceCompositeElement.hpp
+index 9c8e839..efdc4b9 100644
+--- a/src/GlassSubsurfaceCompositeElement.hpp
++++ b/src/GlassSubsurfaceCompositeElement.hpp
+@@ -26,10 +26,10 @@ class CGlassSubsurfaceCompositeElement : public IPassElement {
+     explicit CGlassSubsurfaceCompositeElement(SData data);
+     ~CGlassSubsurfaceCompositeElement() override = default;
+ 
+-    std::vector<UP<IPassElement>> draw() override;
+-    [[nodiscard]] bool                needsLiveBlur() override;
+-    [[nodiscard]] bool                needsPrecomputeBlur() override;
+-    [[nodiscard]] std::optional<CBox> boundingBox() override;
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext&) override;
++    [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override;
++    [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override;
+ 
+     [[nodiscard]] const char*      passName() override { return "CGlassSubsurfaceCompositeElement"; }
+     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
+diff --git a/src/GlassSubsurfacePassElement.cpp b/src/GlassSubsurfacePassElement.cpp
+index 30b29f2..da44cf0 100644
+--- a/src/GlassSubsurfacePassElement.cpp
++++ b/src/GlassSubsurfacePassElement.cpp
+@@ -3,38 +3,45 @@
+ #include "GlassSubsurfaceState.hpp"
+ #include "PluginConfig.hpp"
+ #include "SubsurfaceGeometry.hpp"
++#include "RenderGuards.hpp"
+ 
+ CGlassSubsurfacePassElement::CGlassSubsurfacePassElement(SData data)
+     : m_data(std::move(data)) {}
+ 
+-std::vector<UP<IPassElement>> CGlassSubsurfacePassElement::draw() {
++std::vector<UP<IPassElement>> CGlassSubsurfacePassElement::draw(Render::CRenderContext& ctx) {
++    if (RenderGuards::shouldSkipGlass(ctx))
++        return {};
++
+     if (currentDebugMode() == EDebugMode::HINTS_ONLY)
+         return {};
+ 
+     if (m_data.state)
+-        m_data.state->sampleAndRedirect(m_data.monitor.lock(), m_data.transformBox, m_data.alpha);
++        m_data.state->sampleAndRedirect(ctx, m_data.monitor.lock(), m_data.transformBox, m_data.alpha);
+ 
+     return {};
+ }
+ 
+-std::optional<CBox> CGlassSubsurfacePassElement::boundingBox() {
++std::optional<CBox> CGlassSubsurfacePassElement::boundingBox(Render::CRenderContext& ctx) {
++    if (RenderGuards::shouldSkipGlass(ctx))
++        return std::nullopt;
++
+     return SubsurfaceGeometry::toPaddedLogicalBox(m_data.itemLogicalBox, m_data.monitor.lock(), GlassRenderer::SAMPLE_PADDING_PX);
+ }
+ 
+-bool CGlassSubsurfacePassElement::needsLiveBlur() {
++bool CGlassSubsurfacePassElement::needsLiveBlur(Render::CRenderContext& ctx) {
+     if (currentDebugMode() == EDebugMode::GL_WORK_ONLY)
+         return false;
+ 
+     // Must agree with boundingBox() on whether a box exists — see
+     // CGlassLayerPassElement::needsLiveBlur() for why (Pass.cpp asserts this).
+-    return boundingBox().has_value();
++    return boundingBox(ctx).has_value();
+ }
+ 
+-bool CGlassSubsurfacePassElement::needsPrecomputeBlur() {
++bool CGlassSubsurfacePassElement::needsPrecomputeBlur(Render::CRenderContext&) {
+     return false;
+ }
+ 
+-bool CGlassSubsurfacePassElement::disableSimplification() {
++bool CGlassSubsurfacePassElement::disableSimplification(Render::CRenderContext&) {
+     // Left enabled — same reasoning as CGlassLayerPassElement: a discarded
+     // element behind unchanged damage draws nothing, correctly, and
+     // CGlassSubsurfaceState::m_redirectedThisFrame is the safety net against
+diff --git a/src/GlassSubsurfacePassElement.hpp b/src/GlassSubsurfacePassElement.hpp
+index 5cfa7f5..74895a5 100644
+--- a/src/GlassSubsurfacePassElement.hpp
++++ b/src/GlassSubsurfacePassElement.hpp
+@@ -24,11 +24,11 @@ class CGlassSubsurfacePassElement : public IPassElement {
+     explicit CGlassSubsurfacePassElement(SData data);
+     ~CGlassSubsurfacePassElement() override = default;
+ 
+-    std::vector<UP<IPassElement>> draw() override;
+-    [[nodiscard]] bool                needsLiveBlur() override;
+-    [[nodiscard]] bool                needsPrecomputeBlur() override;
+-    [[nodiscard]] std::optional<CBox> boundingBox() override;
+-    [[nodiscard]] bool                disableSimplification() override;
++    std::vector<UP<IPassElement>> draw(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsLiveBlur(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                needsPrecomputeBlur(Render::CRenderContext&) override;
++    [[nodiscard]] std::optional<CBox> boundingBox(Render::CRenderContext& ctx) override;
++    [[nodiscard]] bool                disableSimplification(Render::CRenderContext&) override;
+ 
+     [[nodiscard]] const char*      passName() override { return "CGlassSubsurfacePassElement"; }
+     [[nodiscard]] ePassElementType type() override { return EK_CUSTOM; }
+diff --git a/src/GlassSubsurfaceState.cpp b/src/GlassSubsurfaceState.cpp
+index 73a421e..84b13a1 100644
+--- a/src/GlassSubsurfaceState.cpp
++++ b/src/GlassSubsurfaceState.cpp
+@@ -102,14 +102,14 @@ std::string CGlassSubsurfaceState::resolvePresetName(SPresetHintOutcome* hintOut
+     return "default";
+ }
+ 
+-void CGlassSubsurfaceState::sampleAndRedirect(PHLMONITOR monitor, const CBox& transformBox, float alpha) {
++void CGlassSubsurfaceState::sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& transformBox, float alpha) {
+     auto& shaderManager = g_pGlobalState->shaderManager;
+     shaderManager.initializeIfNeeded();
+ 
+     if (!shaderManager.isInitialized() || !monitor)
+         return;
+ 
+-    auto source = g_pHyprRenderer->m_renderData.currentFB;
++    auto source = ctx.m_data.currentFB;
+     if (!source)
+         return;
+ 
+@@ -118,7 +118,7 @@ void CGlassSubsurfaceState::sampleAndRedirect(PHLMONITOR monitor, const CBox& tr
+     // gives `hyprctl hyprglass stats` a compositor-side counter proving this
+     // hook ran per item, per frame — this plugin never logs to hyprland.log,
+     // so the hyprctl stats command is the only corroboration available.
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::SubsurfaceSample);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::SubsurfaceSample);
+     const MONITORID monitorId = monitor ? monitor->m_id : -1; // -1 mirrors Hyprland's own MONITOR_INVALID
+ 
+     const uint64_t currentGeneration = g_pGlobalState->getSceneGeneration(monitor);
+@@ -129,7 +129,7 @@ void CGlassSubsurfaceState::sampleAndRedirect(PHLMONITOR monitor, const CBox& tr
+     const bool backgroundChanged = !m_hasCachedSample || currentGeneration != m_lastSceneGeneration || movedOrResized;
+ 
+     const bool sampleCovered = !backgroundChanged ||
+-        GlassRenderer::sampleRegionCovered(transformBox, source, g_pHyprRenderer->m_renderData.damage);
++        GlassRenderer::sampleRegionCovered(transformBox, source, ctx.m_data.damage);
+ 
+     if (!sampleCovered) {
+         // The work buffer is cleared outside this frame's damage: sampling now
+@@ -143,25 +143,25 @@ void CGlassSubsurfaceState::sampleAndRedirect(PHLMONITOR monitor, const CBox& tr
+     } else if (backgroundChanged) {
+         Diagnostics::recordSubsurfaceCacheMiss(monitorId);
+ 
+-        const bool             isDark  = resolveThemeIsDark();
+-        const std::string      preset  = resolvePresetName();
+-        const SResolveContext  ctx     = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
++        const bool             isDark          = resolveThemeIsDark();
++        const std::string      preset          = resolvePresetName();
++        const SResolveContext  resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+-        float blurStrength = resolvePresetFloat(ctx, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
++        float blurStrength = resolvePresetFloat(resolveContext, &SPresetValues::blurStrength, &SOverridableConfig::blurStrength);
+         int   downscale    = blurStrength >= GlassRenderer::BLUR_DOWNSCALE_THRESHOLD ? GlassRenderer::BLUR_DOWNSCALE_MAX : 1;
+ 
+-        GlassRenderer::sampleBackground(m_sampleFramebuffer, source, transformBox, m_samplePaddingRatio, downscale);
++        GlassRenderer::sampleBackground(ctx, m_sampleFramebuffer, source, transformBox, m_samplePaddingRatio, downscale);
+ 
+         float blurRadius     = blurStrength * 12.0f / downscale;
+-        int   blurIterations = std::clamp(static_cast<int>(resolvePresetInt(ctx, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
++        int   blurIterations = std::clamp(static_cast<int>(resolvePresetInt(resolveContext, &SPresetValues::blurIterations, &SOverridableConfig::blurIterations)), 1, 5);
+ 
+-        if (ctx.config.blurFold && **ctx.config.blurFold) {
++        if (resolveContext.config.blurFold && **resolveContext.config.blurFold) {
+             const auto folded = GlassRenderer::foldBlurPasses(blurRadius, blurIterations);
+             blurRadius        = folded.radius;
+             blurIterations    = folded.iterations;
+         }
+ 
+-        GlassRenderer::blurBackground(m_sampleFramebuffer, blurRadius, blurIterations, source);
++        GlassRenderer::blurBackground(ctx, m_sampleFramebuffer, blurRadius, blurIterations, source);
+ 
+         m_hasCachedSample     = true;
+         m_lastSceneGeneration = currentGeneration;
+@@ -191,26 +191,26 @@ void CGlassSubsurfaceState::sampleAndRedirect(PHLMONITOR monitor, const CBox& tr
+ 
+     m_savedCurrentFB = source;
+ 
+-    g_pHyprRenderer->m_renderData.currentFB = sharedFB;
++    ctx.m_data.currentFB = sharedFB;
+     glBindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(sharedFB.get())->getFBID());
+ 
+     CBox clearBox = transformBox.intersection(CBox{0.0, 0.0, static_cast<double>(monitorWidth), static_cast<double>(monitorHeight)}).noNegativeSize().round();
+ 
+     if (std::isfinite(clearBox.x) && std::isfinite(clearBox.y) && std::isfinite(clearBox.w) && std::isfinite(clearBox.h) &&
+         clearBox.w > 0.0 && clearBox.h > 0.0) {
+-        g_pHyprOpenGL->scissor(clearBox, false);
++        g_pHyprOpenGL->scissor(ctx, clearBox, false);
+         glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+         glClear(GL_COLOR_BUFFER_BIT);
+-        g_pHyprOpenGL->scissor(nullptr);
++        g_pHyprOpenGL->scissor(ctx, nullptr);
+     }
+ 
+     m_redirectedThisFrame = true;
+ }
+ 
+-void CGlassSubsurfaceState::compositeAndRestore(PHLMONITOR monitor, const CBox& rawBox, const CBox& transformBox,
+-                                                 CRegion& transformedRegion, float alpha) {
++void CGlassSubsurfaceState::compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& rawBox,
++                                                 const CBox& transformBox, CRegion& transformedRegion, float alpha) {
+     if (m_savedCurrentFB) {
+-        g_pHyprRenderer->m_renderData.currentFB = m_savedCurrentFB;
++        ctx.m_data.currentFB = m_savedCurrentFB;
+         glBindFramebuffer(GL_FRAMEBUFFER, dynamic_cast<Render::GL::CGLFramebuffer*>(m_savedCurrentFB.get())->getFBID());
+         m_savedCurrentFB.reset();
+     }
+@@ -223,7 +223,7 @@ void CGlassSubsurfaceState::compositeAndRestore(PHLMONITOR monitor, const CBox&
+     if (!shaderManager.isInitialized() || !m_hasCachedSample || !monitor)
+         return;
+ 
+-    auto target = g_pHyprRenderer->m_renderData.currentFB;
++    auto target = ctx.m_data.currentFB;
+     if (!target)
+         return;
+ 
+@@ -231,13 +231,13 @@ void CGlassSubsurfaceState::compositeAndRestore(PHLMONITOR monitor, const CBox&
+     // ApplyGlassEffect bracket sees this one already open and no-ops instead
+     // of nesting (GL forbids concurrent GL_TIME_ELAPSED queries) — mirrors
+     // CGlassLayerSurface::compositeAndRestore().
+-    Diagnostics::CScopedStageTimer stageTimer(Diagnostics::EStage::SubsurfaceComposite);
++    Diagnostics::CScopedStageTimer stageTimer(ctx, Diagnostics::EStage::SubsurfaceComposite);
+     Diagnostics::recordSubsurfaceGlassDraw(monitor->m_id);
+ 
+-    const bool            isDark = resolveThemeIsDark();
++    const bool            isDark          = resolveThemeIsDark();
+     SPresetHintOutcome    presetHint;
+-    const std::string     preset = resolvePresetName(&presetHint);
+-    const SResolveContext ctx    = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
++    const std::string     preset          = resolvePresetName(&presetHint);
++    const SResolveContext resolveContext  = {preset, isDark, g_pGlobalState->config, g_pGlobalState->customPresets};
+ 
+     float roundingPower = 2.0f;
+ 
+@@ -301,7 +301,7 @@ void CGlassSubsurfaceState::compositeAndRestore(PHLMONITOR monitor, const CBox&
+                 maskInfo.glassBoxSizePx   = Vector2D(transformedWindowBox.w, transformedWindowBox.h);
+                 haveGlassBox              = true;
+ 
+-                const float windowRadius = window->presentation().rounding() * static_cast<float>(monitor->m_scale);
++                const float windowRadius = window->presentation().rounding().max() * static_cast<float>(monitor->m_scale);
+                 radii                    = {windowRadius, windowRadius, windowRadius, windowRadius};
+                 roundingPower            = window->presentation().roundingPower();
+             }
+@@ -356,9 +356,10 @@ void CGlassSubsurfaceState::compositeAndRestore(PHLMONITOR monitor, const CBox&
+ 
+     CBox mutableRawBox       = rawBox;
+     CBox mutableTransformBox = transformBox;
+-    GlassRenderer::applyGlassEffect(m_sampleFramebuffer, target,
++    GlassRenderer::applyGlassEffect(ctx,
++                                     m_sampleFramebuffer, target,
+                                      mutableRawBox, mutableTransformBox, alpha,
+-                                     radii, roundingPower, m_samplePaddingRatio, ctx,
++                                     radii, roundingPower, m_samplePaddingRatio, resolveContext,
+                                      &maskInfo);
+ 
+     // Record the box/radii/roundingPower/preset already computed above for
+diff --git a/src/GlassSubsurfaceState.hpp b/src/GlassSubsurfaceState.hpp
+index 9101aeb..57706b1 100644
+--- a/src/GlassSubsurfaceState.hpp
++++ b/src/GlassSubsurfaceState.hpp
+@@ -42,13 +42,13 @@ class CGlassSubsurfaceState {
+     // Phase 1 (pre-surface): sample+blur background under transformBox, redirect
+     // currentFB → temp FBO so the original CSurfacePassElement draw (called by
+     // main.cpp's hook between this and compositeAndRestore) lands there instead.
+-    void sampleAndRedirect(PHLMONITOR monitor, const CBox& transformBox, float alpha);
++    void sampleAndRedirect(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& transformBox, float alpha);
+ 
+     // Phase 2 (post-surface): restore currentFB, composite glass masked by the
+     // protocol region with the temp FBO's content (the item's own foreground) on top.
+     // transformedRegion is non-const: CRegion::getExtents() is a non-const method.
+-    void compositeAndRestore(PHLMONITOR monitor, const CBox& rawBox, const CBox& transformBox,
+-                              CRegion& transformedRegion, float alpha);
++    void compositeAndRestore(Render::CRenderContext& ctx, PHLMONITOR monitor, const CBox& rawBox,
++                              const CBox& transformBox, CRegion& transformedRegion, float alpha);
+ 
+     [[nodiscard]] bool alive() const { return !m_surface.expired(); }
+ 
+diff --git a/src/Globals.hpp b/src/Globals.hpp
+index 7d4a3cb..ea75830 100644
+--- a/src/Globals.hpp
++++ b/src/Globals.hpp
+@@ -154,16 +154,16 @@ struct SGlobalState {
+     } dedupe;
+ 
+     // renderLayer hook
+-    CFunctionHook* renderLayerHook = nullptr;
+     bool           portableLayerBackend = false;
+ 
+     // Render::CRenderPass::add hook (subsurface item glass)
+-    CFunctionHook* renderPassAddHook             = nullptr;
++    bool portablePassBackend = false;
+     bool           renderPassAddSymbolFound      = false; // for the failure notification text
+     bool           subsurfaceHookFailureNotified = false;
+ };
+ 
+-using Render::GL::g_pHyprOpenGL;
++inline auto& g_pHyprOpenGL = Render::GL::gl();
++inline auto& g_pHyprRenderer = Render::renderer();
+ 
+ inline HANDLE                        PHANDLE = nullptr;
+ inline std::unique_ptr<SGlobalState> g_pGlobalState;
+diff --git a/src/ItemHints.cpp b/src/ItemHints.cpp
+index 0abce59..03c8d02 100644
+--- a/src/ItemHints.cpp
++++ b/src/ItemHints.cpp
+@@ -139,7 +139,7 @@ bool ItemHints::init() {
+         return false;
+     }
+ 
+-    if (g_api->start(g_pCompositor->m_wlDisplay) != 0) {
++    if (g_api->start(Core::compositor()->m_wlDisplay) != 0) {
+         warnProtocolUnavailable("failed to create the wayland global");
+         g_api = nullptr;
+         return false;
+diff --git a/src/PluginConfig.cpp b/src/PluginConfig.cpp
+index 6070af6..cb38287 100644
+--- a/src/PluginConfig.cpp
++++ b/src/PluginConfig.cpp
+@@ -203,7 +203,10 @@ void registerConfig(HANDLE handle) {
+ 
+ template <typename T>
+ static auto* getStaticPtr(HANDLE /*handle*/, const char* key) {
+-    return reinterpret_cast<T* const*>(Config::mgr()->getConfigValue(key).dataptr);
++    const auto value = Config::mgr()->getConfigValue(key);
++    if (!value.dataptr || !value.type || *value.type != typeid(T))
++        throw std::runtime_error(std::format("[hyprglass] Unexpected config type for {}", key));
++    return reinterpret_cast<T* const*>(value.dataptr);
+ }
+ 
+ static StringConfigPtr getStringPtr(HANDLE /*handle*/, const char* key) {
+@@ -228,70 +231,70 @@ static void initOverridablePointers(HANDLE handle, SOverridableConfig& layer,
+                                     const char* bevelColor, const char* bevelTint,
+                                     const char* bevelAngle, const char* bevelShadow,
+                                     const char* selfSample) {
+-    layer.blurStrength        = getStaticPtr<Hyprlang::FLOAT>(handle, blurStrength);
+-    layer.blurIterations      = getStaticPtr<Hyprlang::INT>(handle, blurIterations);
+-    layer.refractionStrength  = getStaticPtr<Hyprlang::FLOAT>(handle, refractionStrength);
+-    layer.chromaticAberration = getStaticPtr<Hyprlang::FLOAT>(handle, chromaticAberration);
+-    layer.fresnelStrength     = getStaticPtr<Hyprlang::FLOAT>(handle, fresnelStrength);
+-    layer.specularStrength    = getStaticPtr<Hyprlang::FLOAT>(handle, specularStrength);
+-    layer.specularAngle       = getStaticPtr<Hyprlang::FLOAT>(handle, specularAngle);
+-    layer.glassOpacity        = getStaticPtr<Hyprlang::FLOAT>(handle, glassOpacity);
+-    layer.edgeThickness       = getStaticPtr<Hyprlang::FLOAT>(handle, edgeThickness);
+-    layer.tintColor           = getStaticPtr<Hyprlang::INT>(handle, tintColor);
+-    layer.lensDistortion      = getStaticPtr<Hyprlang::FLOAT>(handle, lensDistortion);
+-    layer.brightness          = getStaticPtr<Hyprlang::FLOAT>(handle, brightness);
+-    layer.contrast            = getStaticPtr<Hyprlang::FLOAT>(handle, contrast);
+-    layer.saturation          = getStaticPtr<Hyprlang::FLOAT>(handle, saturation);
+-    layer.vibrancy            = getStaticPtr<Hyprlang::FLOAT>(handle, vibrancy);
+-    layer.vibrancyDarkness    = getStaticPtr<Hyprlang::FLOAT>(handle, vibrancyDarkness);
+-    layer.adaptiveDim         = getStaticPtr<Hyprlang::FLOAT>(handle, adaptiveDim);
+-    layer.adaptiveBoost       = getStaticPtr<Hyprlang::FLOAT>(handle, adaptiveBoost);
+-    layer.refractionFlow      = getStaticPtr<Hyprlang::FLOAT>(handle, refractionFlow);
+-    layer.refractionSpread    = getStaticPtr<Hyprlang::FLOAT>(handle, refractionSpread);
+-    layer.fresnelTint         = getStaticPtr<Hyprlang::FLOAT>(handle, fresnelTint);
+-    layer.bevelStrength       = getStaticPtr<Hyprlang::FLOAT>(handle, bevelStrength);
+-    layer.bevelSize           = getStaticPtr<Hyprlang::FLOAT>(handle, bevelSize);
+-    layer.fresnelColor        = getStaticPtr<Hyprlang::INT>(handle, fresnelColor);
+-    layer.bevelColor          = getStaticPtr<Hyprlang::INT>(handle, bevelColor);
+-    layer.bevelTint           = getStaticPtr<Hyprlang::FLOAT>(handle, bevelTint);
+-    layer.bevelAngle          = getStaticPtr<Hyprlang::FLOAT>(handle, bevelAngle);
+-    layer.bevelShadow         = getStaticPtr<Hyprlang::FLOAT>(handle, bevelShadow);
+-    layer.selfSample          = getStaticPtr<Hyprlang::FLOAT>(handle, selfSample);
++    layer.blurStrength        = getStaticPtr<Config::FLOAT>(handle, blurStrength);
++    layer.blurIterations      = getStaticPtr<Config::INTEGER>(handle, blurIterations);
++    layer.refractionStrength  = getStaticPtr<Config::FLOAT>(handle, refractionStrength);
++    layer.chromaticAberration = getStaticPtr<Config::FLOAT>(handle, chromaticAberration);
++    layer.fresnelStrength     = getStaticPtr<Config::FLOAT>(handle, fresnelStrength);
++    layer.specularStrength    = getStaticPtr<Config::FLOAT>(handle, specularStrength);
++    layer.specularAngle       = getStaticPtr<Config::FLOAT>(handle, specularAngle);
++    layer.glassOpacity        = getStaticPtr<Config::FLOAT>(handle, glassOpacity);
++    layer.edgeThickness       = getStaticPtr<Config::FLOAT>(handle, edgeThickness);
++    layer.tintColor           = getStaticPtr<Config::INTEGER>(handle, tintColor);
++    layer.lensDistortion      = getStaticPtr<Config::FLOAT>(handle, lensDistortion);
++    layer.brightness          = getStaticPtr<Config::FLOAT>(handle, brightness);
++    layer.contrast            = getStaticPtr<Config::FLOAT>(handle, contrast);
++    layer.saturation          = getStaticPtr<Config::FLOAT>(handle, saturation);
++    layer.vibrancy            = getStaticPtr<Config::FLOAT>(handle, vibrancy);
++    layer.vibrancyDarkness    = getStaticPtr<Config::FLOAT>(handle, vibrancyDarkness);
++    layer.adaptiveDim         = getStaticPtr<Config::FLOAT>(handle, adaptiveDim);
++    layer.adaptiveBoost       = getStaticPtr<Config::FLOAT>(handle, adaptiveBoost);
++    layer.refractionFlow      = getStaticPtr<Config::FLOAT>(handle, refractionFlow);
++    layer.refractionSpread    = getStaticPtr<Config::FLOAT>(handle, refractionSpread);
++    layer.fresnelTint         = getStaticPtr<Config::FLOAT>(handle, fresnelTint);
++    layer.bevelStrength       = getStaticPtr<Config::FLOAT>(handle, bevelStrength);
++    layer.bevelSize           = getStaticPtr<Config::FLOAT>(handle, bevelSize);
++    layer.fresnelColor        = getStaticPtr<Config::INTEGER>(handle, fresnelColor);
++    layer.bevelColor          = getStaticPtr<Config::INTEGER>(handle, bevelColor);
++    layer.bevelTint           = getStaticPtr<Config::FLOAT>(handle, bevelTint);
++    layer.bevelAngle          = getStaticPtr<Config::FLOAT>(handle, bevelAngle);
++    layer.bevelShadow         = getStaticPtr<Config::FLOAT>(handle, bevelShadow);
++    layer.selfSample          = getStaticPtr<Config::FLOAT>(handle, selfSample);
+ }
+ 
+ void initConfigPointers(HANDLE handle, SPluginConfig& config) {
+-    config.enabled           = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::ENABLED);
+-    config.manageWindowBlur  = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::MANAGE_WINDOW_BLUR);
+-    config.skipOpaqueWindows = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS);
+-    config.blurFold          = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::BLUR_FOLD);
++    config.enabled           = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::ENABLED);
++    config.manageWindowBlur  = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::MANAGE_WINDOW_BLUR);
++    config.skipOpaqueWindows = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::SKIP_OPAQUE_WINDOWS);
++    config.blurFold          = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::BLUR_FOLD);
+     config.defaultTheme  = getStringPtr(handle, ConfigKeys::DEFAULT_THEME);
+     config.defaultPreset = getStringPtr(handle, ConfigKeys::DEFAULT_PRESET);
+ 
+     config.debugMode   = getStringPtr(handle, ConfigKeys::DEBUG_MODE);
+-    config.debugTimers = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::DEBUG_TIMERS);
++    config.debugTimers = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::DEBUG_TIMERS);
+ 
+-    config.layersEnabled           = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::LAYERS_ENABLED);
++    config.layersEnabled           = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::LAYERS_ENABLED);
+     config.layersNamespaces        = getStringPtr(handle, ConfigKeys::LAYERS_NAMESPACES);
+     config.layersExcludeNamespaces = getStringPtr(handle, ConfigKeys::LAYERS_EXCLUDE_NAMESPACES);
+     config.layersPreset            = getStringPtr(handle, ConfigKeys::LAYERS_PRESET);
+     config.layersNamespacePresets         = getStringPtr(handle, ConfigKeys::LAYERS_NAMESPACE_PRESETS);
+     config.layersNamespaceMaskThresholds = getStringPtr(handle, ConfigKeys::LAYERS_NAMESPACE_MASK_THRESHOLDS);
+     config.layersNamespaceLiveResample = getStringPtr(handle, ConfigKeys::LAYERS_NAMESPACE_LIVE_RESAMPLE);
+-    config.layersLiveResample      = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE);
+-    config.layersLiveResampleFps   = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE_FPS);
+-    config.layersForceLiveResample = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::LAYERS_FORCE_LIVE_RESAMPLE);
++    config.layersLiveResample      = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE);
++    config.layersLiveResampleFps   = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::LAYERS_LIVE_RESAMPLE_FPS);
++    config.layersForceLiveResample = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::LAYERS_FORCE_LIVE_RESAMPLE);
+     config.layersMaskMode           = getStringPtr(handle, ConfigKeys::LAYERS_MASK_MODE);
+     config.layersNamespaceMaskModes = getStringPtr(handle, ConfigKeys::LAYERS_NAMESPACE_MASK_MODES);
+-    config.layersManageBlur         = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::LAYERS_MANAGE_BLUR);
++    config.layersManageBlur         = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::LAYERS_MANAGE_BLUR);
+ 
+-    config.subsurfacesEnabled = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::SUBSURFACES_ENABLED);
++    config.subsurfacesEnabled = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::SUBSURFACES_ENABLED);
+     config.subsurfacesPreset  = getStringPtr(handle, ConfigKeys::SUBSURFACES_PRESET);
+-    config.subsurfacesRadius  = getStaticPtr<Hyprlang::FLOAT>(handle, ConfigKeys::SUBSURFACES_RADIUS);
+-    config.macTint            = getStaticPtr<Hyprlang::FLOAT>(handle, ConfigKeys::MAC_TINT);
++    config.subsurfacesRadius  = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::SUBSURFACES_RADIUS);
++    config.macTint            = getStaticPtr<Config::FLOAT>(handle, ConfigKeys::MAC_TINT);
+ 
+-    config.windowsBackgroundCache = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::WINDOWS_BACKGROUND_CACHE);
+-    config.windowsLiveResample    = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE);
+-    config.windowsLiveResampleFps = getStaticPtr<Hyprlang::INT>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE_FPS);
++    config.windowsBackgroundCache = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::WINDOWS_BACKGROUND_CACHE);
++    config.windowsLiveResample    = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE);
++    config.windowsLiveResampleFps = getStaticPtr<Config::INTEGER>(handle, ConfigKeys::WINDOWS_LIVE_RESAMPLE_FPS);
+ 
+     initOverridablePointers(handle, config.global,
+         ConfigKeys::BLUR_STRENGTH, ConfigKeys::BLUR_ITERATIONS,
+@@ -452,8 +455,8 @@ static void mergePresetValues(SPresetValues& target, const SPresetValues& overri
+     mergeFloat(target.selfSample, overrides.selfSample);
+ }
+ 
+-Hyprlang::CParseResult handlePresetKeyword(const char* /*command*/, const char* value) {
+-    Hyprlang::CParseResult result;
++SPresetParseResult handlePresetKeyword(const char* /*command*/, const char* value) {
++    SPresetParseResult result;
+     std::string_view       input(value);
+ 
+     std::string presetName;
+@@ -1070,7 +1073,7 @@ bool anySelfSampleConfigured(const SPluginConfig& config, const std::unordered_m
+ static float resolvePresetFloatImpl(
+     const std::string& presetName, bool isDark,
+     float SPresetValues::* presetField,
+-    Hyprlang::FLOAT* const* SOverridableConfig::* configField,
++    Config::FLOAT* const* SOverridableConfig::* configField,
+     const SPluginConfig& config,
+     const std::unordered_map<std::string, SCustomPreset>& customPresets,
+     float hardcodedDefault, int depth
+@@ -1109,7 +1112,7 @@ static float resolvePresetFloatImpl(
+ float resolvePresetFloat(
+     const SResolveContext& context,
+     float SPresetValues::* presetField,
+-    Hyprlang::FLOAT* const* SOverridableConfig::* configField,
++    Config::FLOAT* const* SOverridableConfig::* configField,
+     float hardcodedDefault
+ ) {
+     return resolvePresetFloatImpl(context.presetName, context.isDark, presetField, configField,
+@@ -1119,7 +1122,7 @@ float resolvePresetFloat(
+ static int64_t resolvePresetIntImpl(
+     const std::string& presetName, bool isDark,
+     int64_t SPresetValues::* presetField,
+-    Hyprlang::INT* const* SOverridableConfig::* configField,
++    Config::INTEGER* const* SOverridableConfig::* configField,
+     const SPluginConfig& config,
+     const std::unordered_map<std::string, SCustomPreset>& customPresets,
+     int64_t hardcodedDefault, int depth
+@@ -1158,7 +1161,7 @@ static int64_t resolvePresetIntImpl(
+ int64_t resolvePresetInt(
+     const SResolveContext& context,
+     int64_t SPresetValues::* presetField,
+-    Hyprlang::INT* const* SOverridableConfig::* configField,
++    Config::INTEGER* const* SOverridableConfig::* configField,
+     int64_t hardcodedDefault
+ ) {
+     return resolvePresetIntImpl(context.presetName, context.isDark, presetField, configField,
+diff --git a/src/PluginConfig.hpp b/src/PluginConfig.hpp
+index 209e9e2..a810d80 100644
+--- a/src/PluginConfig.hpp
++++ b/src/PluginConfig.hpp
+@@ -1,4 +1,5 @@
+ #pragma once
++#include <hyprland/src/config/shared/Types.hpp>
+ 
+ #include <hyprland/src/config/shared/Types.hpp>
+ #include <hyprland/src/plugins/PluginAPI.hpp>
+@@ -31,8 +32,8 @@ inline std::string stripDynamicTagMarker(std::string_view tag) {
+ }
+ 
+ // Sentinel: "not set by user, inherit from parent layer"
+-inline constexpr Hyprlang::FLOAT SENTINEL_FLOAT = -1.0;
+-inline constexpr Hyprlang::INT   SENTINEL_INT   = -1;
++inline constexpr Config::FLOAT SENTINEL_FLOAT = -1.0;
++inline constexpr Config::INTEGER SENTINEL_INT = -1;
+ 
+ inline constexpr int MAX_PRESET_INHERITANCE_DEPTH = 8;
+ 
+@@ -207,35 +208,35 @@ inline constexpr auto LIGHT_SELF_SAMPLE          = "plugin:hyprglass:light:self_
+ 
+ // Cached pointers for a single config layer (built-in dark/light/global)
+ struct SOverridableConfig {
+-    Hyprlang::FLOAT* const* blurStrength        = nullptr;
+-    Hyprlang::INT* const*   blurIterations      = nullptr;
+-    Hyprlang::FLOAT* const* refractionStrength  = nullptr;
+-    Hyprlang::FLOAT* const* chromaticAberration = nullptr;
+-    Hyprlang::FLOAT* const* fresnelStrength     = nullptr;
+-    Hyprlang::FLOAT* const* specularStrength    = nullptr;
+-    Hyprlang::FLOAT* const* specularAngle       = nullptr;
+-    Hyprlang::FLOAT* const* glassOpacity        = nullptr;
+-    Hyprlang::FLOAT* const* edgeThickness       = nullptr;
+-    Hyprlang::INT* const*   tintColor           = nullptr;
+-    Hyprlang::FLOAT* const* lensDistortion      = nullptr;
+-    Hyprlang::FLOAT* const* brightness          = nullptr;
+-    Hyprlang::FLOAT* const* contrast            = nullptr;
+-    Hyprlang::FLOAT* const* saturation          = nullptr;
+-    Hyprlang::FLOAT* const* vibrancy            = nullptr;
+-    Hyprlang::FLOAT* const* vibrancyDarkness    = nullptr;
+-    Hyprlang::FLOAT* const* adaptiveDim         = nullptr;
+-    Hyprlang::FLOAT* const* adaptiveBoost       = nullptr;
+-    Hyprlang::FLOAT* const* refractionFlow      = nullptr;
+-    Hyprlang::FLOAT* const* refractionSpread    = nullptr;
+-    Hyprlang::FLOAT* const* fresnelTint         = nullptr;
+-    Hyprlang::FLOAT* const* bevelStrength       = nullptr;
+-    Hyprlang::FLOAT* const* bevelSize           = nullptr;
+-    Hyprlang::INT* const*   fresnelColor        = nullptr;
+-    Hyprlang::INT* const*   bevelColor          = nullptr;
+-    Hyprlang::FLOAT* const* bevelTint           = nullptr;
+-    Hyprlang::FLOAT* const* bevelAngle          = nullptr;
+-    Hyprlang::FLOAT* const* bevelShadow         = nullptr;
+-    Hyprlang::FLOAT* const* selfSample          = nullptr;
++    Config::FLOAT* const* blurStrength        = nullptr;
++    Config::INTEGER* const* blurIterations      = nullptr;
++    Config::FLOAT* const* refractionStrength  = nullptr;
++    Config::FLOAT* const* chromaticAberration = nullptr;
++    Config::FLOAT* const* fresnelStrength     = nullptr;
++    Config::FLOAT* const* specularStrength    = nullptr;
++    Config::FLOAT* const* specularAngle       = nullptr;
++    Config::FLOAT* const* glassOpacity        = nullptr;
++    Config::FLOAT* const* edgeThickness       = nullptr;
++    Config::INTEGER* const* tintColor           = nullptr;
++    Config::FLOAT* const* lensDistortion      = nullptr;
++    Config::FLOAT* const* brightness          = nullptr;
++    Config::FLOAT* const* contrast            = nullptr;
++    Config::FLOAT* const* saturation          = nullptr;
++    Config::FLOAT* const* vibrancy            = nullptr;
++    Config::FLOAT* const* vibrancyDarkness    = nullptr;
++    Config::FLOAT* const* adaptiveDim         = nullptr;
++    Config::FLOAT* const* adaptiveBoost       = nullptr;
++    Config::FLOAT* const* refractionFlow      = nullptr;
++    Config::FLOAT* const* refractionSpread    = nullptr;
++    Config::FLOAT* const* fresnelTint         = nullptr;
++    Config::FLOAT* const* bevelStrength       = nullptr;
++    Config::FLOAT* const* bevelSize           = nullptr;
++    Config::INTEGER* const* fresnelColor        = nullptr;
++    Config::INTEGER* const* bevelColor          = nullptr;
++    Config::FLOAT* const* bevelTint           = nullptr;
++    Config::FLOAT* const* bevelAngle          = nullptr;
++    Config::FLOAT* const* bevelShadow         = nullptr;
++    Config::FLOAT* const* selfSample          = nullptr;
+ };
+ 
+ // Plain values for a user-defined preset layer (all sentinel = not set → inherit)
+@@ -293,56 +294,51 @@ inline std::string_view readStringConfig(const StringConfigPtr& ptr) {
+         return value ? std::string_view(*value) : std::string_view{};
+     }
+ 
+-    if (*ptr.type == typeid(Hyprlang::STRING)) {
+-        const auto value = *reinterpret_cast<Hyprlang::STRING const*>(ptr.dataptr);
+-        return value ? std::string_view(value) : std::string_view{};
+-    }
+-
+     return {};
+ }
+ 
+ struct SPluginConfig {
+-    Hyprlang::INT* const* enabled           = nullptr;
++    Config::INTEGER* const* enabled           = nullptr;
+     // Glass replaces Hyprland's blur for glassed windows: when set, the plugin
+     // marks them with the noblur window property so Hyprland composites them
+     // against the live framebuffer (which contains the glass) instead of its
+     // pre-frame cached blur.
+-    Hyprlang::INT* const* manageWindowBlur  = nullptr;
++    Config::INTEGER* const* manageWindowBlur  = nullptr;
+     // Skip glass for windows CWindow::opaque() reports as opaque: nothing behind
+     // them is visible, so sampling and blurring their background is wasted work.
+-    Hyprlang::INT* const* skipOpaqueWindows = nullptr;
++    Config::INTEGER* const* skipOpaqueWindows = nullptr;
+     // Derives a smaller blur pass count from the requested radius (GlassRenderer::
+     // foldBlurPasses) instead of always running blur_iterations passes at full radius.
+-    Hyprlang::INT* const* blurFold = nullptr;
++    Config::INTEGER* const* blurFold = nullptr;
+     StringConfigPtr      defaultTheme;
+     StringConfigPtr      defaultPreset;
+ 
+     // Performance diagnostics (see Diagnostics.hpp for the hyprctl side)
+     StringConfigPtr       debugMode;
+-    Hyprlang::INT* const* debugTimers = nullptr;
++    Config::INTEGER* const* debugTimers = nullptr;
+ 
+-    Hyprlang::INT* const* layersEnabled                  = nullptr;
++    Config::INTEGER* const* layersEnabled                  = nullptr;
+     StringConfigPtr       layersNamespaces;
+     StringConfigPtr       layersExcludeNamespaces;
+     StringConfigPtr       layersPreset;
+     StringConfigPtr       layersNamespacePresets;
+     StringConfigPtr       layersNamespaceMaskThresholds;
+     StringConfigPtr       layersNamespaceLiveResample;
+-    Hyprlang::INT* const* layersLiveResample             = nullptr;
+-    Hyprlang::INT* const* layersLiveResampleFps          = nullptr;
+-    Hyprlang::INT* const* layersForceLiveResample        = nullptr;
++    Config::INTEGER* const* layersLiveResample             = nullptr;
++    Config::INTEGER* const* layersLiveResampleFps          = nullptr;
++    Config::INTEGER* const* layersForceLiveResample        = nullptr;
+     StringConfigPtr       layersMaskMode;
+     StringConfigPtr       layersNamespaceMaskModes;
+-    Hyprlang::INT* const* layersManageBlur               = nullptr;
++    Config::INTEGER* const* layersManageBlur               = nullptr;
+ 
+-    Hyprlang::INT* const*   subsurfacesEnabled = nullptr;
++    Config::INTEGER* const*   subsurfacesEnabled = nullptr;
+     StringConfigPtr         subsurfacesPreset;
+-    Hyprlang::FLOAT* const* subsurfacesRadius  = nullptr;
+-    Hyprlang::FLOAT* const* macTint            = nullptr;
++    Config::FLOAT* const* subsurfacesRadius  = nullptr;
++    Config::FLOAT* const* macTint            = nullptr;
+ 
+-    Hyprlang::INT* const* windowsBackgroundCache  = nullptr;
+-    Hyprlang::INT* const* windowsLiveResample     = nullptr;
+-    Hyprlang::INT* const* windowsLiveResampleFps  = nullptr;
++    Config::INTEGER* const* windowsBackgroundCache  = nullptr;
++    Config::INTEGER* const* windowsLiveResample     = nullptr;
++    Config::INTEGER* const* windowsLiveResampleFps  = nullptr;
+ 
+     SOverridableConfig global;
+     SOverridableConfig dark;
+@@ -361,13 +357,13 @@ struct SResolveContext {
+ [[nodiscard]] float resolvePresetFloat(
+     const SResolveContext& context,
+     float SPresetValues::* presetField,
+-    Hyprlang::FLOAT* const* SOverridableConfig::* configField,
++    Config::FLOAT* const* SOverridableConfig::* configField,
+     float hardcodedDefault = static_cast<float>(SENTINEL_FLOAT));
+ 
+ [[nodiscard]] int64_t resolvePresetInt(
+     const SResolveContext& context,
+     int64_t SPresetValues::* presetField,
+-    Hyprlang::INT* const* SOverridableConfig::* configField,
++    Config::INTEGER* const* SOverridableConfig::* configField,
+     int64_t hardcodedDefault = SENTINEL_INT);
+ 
+ // True when any tier can resolve self_sample above 0. Answers "could a window
+@@ -379,8 +375,14 @@ struct SResolveContext {
+ void registerConfig(HANDLE handle);
+ void initConfigPointers(HANDLE handle, SPluginConfig& config);
+ 
+-// Preset keyword handler (registered via addConfigKeyword)
+-Hyprlang::CParseResult handlePresetKeyword(const char* command, const char* value);
++// The Lua string-preset shorthand keeps its existing parser and error reporting.
++struct SPresetParseResult {
++    bool error = false;
++    std::string message;
++    void setError(const char* text) { error = true; message = text; }
++    const char* getError() const { return message.c_str(); }
++};
++SPresetParseResult handlePresetKeyword(const char* command, const char* value);
+ 
+ // Clear pending presets/layers before config re-parse (called from preConfigReload callback)
+ void clearPendingPresets();
+diff --git a/src/RenderGuards.hpp b/src/RenderGuards.hpp
+index 2deaa3c..c5e6d9d 100644
+--- a/src/RenderGuards.hpp
++++ b/src/RenderGuards.hpp
+@@ -14,8 +14,10 @@ namespace RenderGuards {
+ // mainFB alone is not a usable guard: it is truthy for the whole span of a
+ // normal frame's begin()/end(), not just replays, so a bare mainFB check would
+ // never see a foreign render as foreign.
+-[[nodiscard]] inline bool isForeignRender() {
+-    const auto& renderData = g_pHyprRenderer->m_renderData;
++[[nodiscard]] inline bool isForeignRender(Render::CRenderContext& ctx) {
++    if (ctx.m_renderingCapture)
++        return true;
++    const auto& renderData = ctx.m_data;
+ 
+     if (renderData.mainFB && renderData.currentFB != renderData.mainFB)
+         return true;
+@@ -23,4 +25,8 @@ namespace RenderGuards {
+     return renderData.renderModif.enabled && !renderData.renderModif.modifs.empty();
+ }
+ 
++[[nodiscard]] inline bool shouldSkipGlass(Render::CRenderContext& ctx) {
++    return ctx.m_renderingSnapshot || isForeignRender(ctx);
++}
++
+ } // namespace RenderGuards
+diff --git a/src/ShaderManager.cpp b/src/ShaderManager.cpp
+index cad1e95..a41df6b 100644
+--- a/src/ShaderManager.cpp
++++ b/src/ShaderManager.cpp
+@@ -18,7 +18,7 @@ std::string CShaderManager::loadShaderSource(const char* fileName) {
+ 
+ bool CShaderManager::compileGlassShader() {
+     if (!glassShader->createProgram(
+-            g_pHyprOpenGL->m_shaders->TEXVERTSRC,
++            GLASS_VERTEX_SOURCE,
+             loadShaderSource("liquidglass.frag"),
+             true
+         )) {
+@@ -83,7 +83,7 @@ bool CShaderManager::compileGlassShader() {
+ 
+ bool CShaderManager::compileBlurShader() {
+     if (!blurShader->createProgram(
+-            g_pHyprOpenGL->m_shaders->TEXVERTSRC,
++            GLASS_VERTEX_SOURCE,
+             loadShaderSource("gaussianblur.frag"),
+             true
+         )) {
+@@ -105,7 +105,7 @@ bool CShaderManager::compileMacShaders() {
+     for (auto& [shader, file] : {std::pair{macShader, "macglass.frag"}, std::pair{macBlurShader, "macblur.frag"},
+                                  std::pair{appleShader, "appleglass.frag"}, std::pair{appleCopyShader, "applecopy.frag"},
+                                  std::pair{appleDownShader, "appledown.frag"}, std::pair{appleSurfaceShader, "applesurface.frag"}}) {
+-        if (!shader->createProgram(g_pHyprOpenGL->m_shaders->TEXVERTSRC, loadShaderSource(file), true)) {
++        if (!shader->createProgram(GLASS_VERTEX_SOURCE, loadShaderSource(file), true)) {
+             HyprlandAPI::addNotification(PHANDLE, std::format("[{}] Failed to compile {}", PLUGIN_NAME, file), CHyprColor{1.0, 0.2, 0.2, 1.0}, 5000);
+             return false;
+         }
+diff --git a/src/Shaders.hpp b/src/Shaders.hpp
+index c843243..1f916fc 100644
+--- a/src/Shaders.hpp
++++ b/src/Shaders.hpp
+@@ -3,6 +3,24 @@
+ #include <unordered_map>
+ #include <string>
+ 
++// Same quad interface as Hyprland's tex300.vert; do not access private shader caches.
++inline const std::string GLASS_VERTEX_SOURCE = R"GLSL(#version 300 es
++uniform mat3 proj;
++uniform vec4 color;
++in vec2 pos;
++in vec2 texcoord;
++in vec2 texcoordMatte;
++out vec4 v_color;
++out vec2 v_texcoord;
++out vec2 v_texcoordMatte;
++void main() {
++    gl_Position = vec4(proj * vec3(pos, 1.0), 1.0);
++    v_color = color;
++    v_texcoord = texcoord;
++    v_texcoordMatte = texcoordMatte;
++}
++)GLSL";
++
+ inline const std::unordered_map<std::string, const char*> SHADERS = {
+     {"liquidglass.frag", R"GLSL(
+ #version 300 es
+diff --git a/src/WorkspaceAnimation.hpp b/src/WorkspaceAnimation.hpp
+index 6ddcff2..39ce9da 100644
+--- a/src/WorkspaceAnimation.hpp
++++ b/src/WorkspaceAnimation.hpp
+@@ -1,7 +1,7 @@
+ #pragma once
+ 
+ #include <hyprland/src/workspace/HLWorkspace.hpp>
+-#include <hyprland/src/state/WorkspaceState.hpp>
++#include <hyprland/src/state/workspace/State.hpp>
+ 
+ // Shared by CGlassLayerSurface::sampleAndRedirect and
+ // CGlassDecoration::wantsBackgroundResample: a workspace slide or fade moves
+@@ -12,7 +12,7 @@ namespace WorkspaceAnimation {
+ // Scans every workspace of the monitor, not its active/special pointers: the
+ // special pointer is already cleared while the old workspace animates away.
+ [[nodiscard]] inline bool anyWorkspaceAnimating(PHLMONITOR monitor) {
+-    for (const auto& ws : State::workspaceState()->workspaces()) {
++    for (const auto& ws : State::Workspace::state()->workspaces()) {
+         if (ws->m_monitor != monitor)
+             continue;
+         if (ws->m_renderOffset->isBeingAnimated() || ws->m_alpha->isBeingAnimated())
+diff --git a/src/main.cpp b/src/main.cpp
+index 37b64f0..a295aaa 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -20,16 +20,15 @@
+ #include <hyprland/src/desktop/view/window/WindowPresentation.hpp>
+ #include <hyprland/src/workspace/HLWorkspace.hpp>
+ #include <hyprland/src/desktop/view/LayerSurface.hpp>
+-#include <hyprland/src/state/WorkspaceState.hpp>
++#include <hyprland/src/state/workspace/State.hpp>
+ #include <hyprland/src/desktop/view/WLSurface.hpp>
+ #include <hyprland/src/helpers/time/Time.hpp>
+-#include <hyprland/src/managers/fullscreen/FullscreenController.hpp>
++#include <hyprland/src/fullscreen/FullscreenController.hpp>
+ #include <hyprland/src/plugins/PluginAPI.hpp>
+ #include <hyprland/src/render/Renderer.hpp>
+-#if defined(__aarch64__)
+ #include <hyprland/src/render/LayerRenderCallback.hpp>
++#include <hyprland/src/render/pass/PassAddCallback.hpp>
+ #include <dlfcn.h>
+-#endif
+ #include <hyprland/src/render/pass/Pass.hpp>
+ #include <hyprland/src/render/pass/SurfacePassElement.hpp>
+ #include <hyprland/src/helpers/Color.hpp>
+@@ -42,6 +41,7 @@
+ #include <cstdio>
+ #include <optional>
+ #include <sstream>
++#include <cassert>
+ 
+ static void clearLayerGlassOnClose(PHLLS layerSurface) {
+     if (!g_pGlobalState || !layerSurface)
+@@ -97,7 +97,7 @@ CGlassDecoration* glassDecorationFor(const PHLWINDOW& window) {
+ // Hyprland skips window decorations when internal fullscreen mode is
+ // FSMODE_FULLSCREEN, queue the glass pass from RENDER_PRE_WINDOW to avoid double-queue.
+ // The caller has already gated on the real monitor pass and locked both handles.
+-static void drawGlassForFullscreenWindow(const PHLWINDOW& window, const PHLMONITOR& monitor) {
++static void drawGlassForFullscreenWindow(Render::CRenderContext& ctx, const PHLWINDOW& window, const PHLMONITOR& monitor) {
+     // decorations render normally, draw() already ran
+     if (Fullscreen::controller()->getFullscreenModes(window).internal != Fullscreen::FSMODE_FULLSCREEN)
+         return;
+@@ -107,7 +107,7 @@ static void drawGlassForFullscreenWindow(const PHLWINDOW& window, const PHLMONIT
+         return;
+ 
+     if (auto* deco = glassDecorationFor(window))
+-        deco->draw(monitor, 1.f); // alpha unused, recomputed in renderPass
++        deco->draw(ctx, monitor, 1.f, window->presentation().renderPresentation());
+ }
+ 
+ // ── Duplicate window copies ──────────────────────────────────────────────────
+@@ -115,7 +115,7 @@ static void drawGlassForFullscreenWindow(const PHLWINDOW& window, const PHLMONIT
+ // Every special workspace with alpha left gets its own pass over the same window
+ // list, and no render stage names the workspace a pass is drawing.
+ static bool otherSpecialWorkspaceVisible(const PHLWORKSPACE& workspace) {
+-    for (const auto& ref : State::workspaceState()->workspaces()) {
++    for (const auto& ref : State::Workspace::state()->workspaces()) {
+         const auto other = ref.lock();
+         if (!other || other == workspace || other->type() != Workspace::eWorkspaceType::SPECIAL)
+             continue;
+@@ -185,21 +185,21 @@ static bool isRedundantCopy(const PHLWINDOW& window, const PHLMONITOR& monitor)
+     return g_pHyprRenderer->shouldRenderWindow(window, monitor);
+ }
+ 
+-static void beginWindowRender() {
++static void beginWindowRender(Render::CRenderContext& ctx) {
+     // the real monitor pass only: overview/screencopy framebuffers and snapshots
+     // render the window once and have no scene behind to sample
+-    if (g_pHyprRenderer->m_renderData.projectionType != Render::RPT_MONITOR || g_pHyprRenderer->m_bRenderingSnapshot)
++    if (ctx.m_data.projectionType != Render::RPT_MONITOR || ctx.m_renderingSnapshot)
+         return;
+ 
+-    const auto window  = g_pHyprRenderer->m_renderData.currentWindow.lock();
+-    const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++    const auto window  = ctx.m_data.currentWindow.lock();
++    const auto monitor = ctx.m_data.pMonitor.lock();
+     if (!window || !monitor)
+         return;
+ 
+     // overview/thumbnail plugins render this window standalone into their own
+     // framebuffer — a foreign replay must not touch dedupe bookkeeping either,
+     // not just skip glass.
+-    if (RenderGuards::isForeignRender())
++    if (RenderGuards::isForeignRender(ctx))
+         return;
+ 
+     auto& dedupe = g_pGlobalState->dedupe;
+@@ -211,16 +211,16 @@ static void beginWindowRender() {
+             dedupe.sawFullscreen = true;
+         // renderWindow queues its surfaces, shadow and border through
+         // addPassElement, so redirecting the pass for its duration drops that
+-        // whole copy. Popups bypass it (m_renderPass.add) and still land under
++        // whole copy. Popups bypass it (g_pHyprRenderer.currentPass(ctx).add) and still land under
+         // the fullscreen window. Our own glass is skipped in queueGlassPass.
+         else if (!dedupe.guard && isRedundantCopy(window, monitor)) {
+             dedupe.sink.clear();
+-            dedupe.guard = g_pHyprRenderer->redirectPass(&dedupe.sink);
++            dedupe.guard = g_pHyprRenderer->redirectPass(ctx, &dedupe.sink);
+             dedupe.dropped.push_back(window.get());
+         }
+     }
+ 
+-    drawGlassForFullscreenWindow(window, monitor);
++    drawGlassForFullscreenWindow(ctx, window, monitor);
+ }
+ 
+ static void endWindowRender() {
+@@ -232,17 +232,17 @@ static void endWindowRender() {
+     dedupe.sink.clear();
+ }
+ 
+-static void onRenderStage(eRenderStage stage) {
++static void onRenderStage(const Event::SRenderStageEvent event) {
+     if (!g_pGlobalState)
+         return;
+ 
+-    switch (stage) {
++    switch (event.stage) {
+         case RENDER_BEGIN:
+             // one serial per monitor frame, including the solitary fast path
+             // which emits no RENDER_PRE_WINDOWS
+             ++g_pGlobalState->frameSerial;
+             g_pGlobalState->dedupe.reset();
+-            if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++            if (const auto monitor = event.monitor)
+                 Diagnostics::recordFrame(monitor->m_id);
+             // Subsurface item glass has no per-surface destroy signal to hang
+             // an eager erase off (unlike layers/windows), so dead entries are
+@@ -251,9 +251,15 @@ static void onRenderStage(eRenderStage stage) {
+             std::erase_if(g_pGlobalState->subsurfaceGlass, [](const auto& pair) { return pair.first.expired(); });
+             AppleGlass::pruneStates();
+             break;
+-        case RENDER_POST_WALLPAPER: AppleGlass::queueDesktopCapture(); break;
++        case RENDER_POST_WALLPAPER:
++            if (event.context)
++                AppleGlass::queueDesktopCapture(event.context->get());
++            break;
+         case RENDER_PRE_WINDOWS: g_pGlobalState->dedupe.resetEpoch(); break;
+-        case RENDER_PRE_WINDOW: beginWindowRender(); break;
++        case RENDER_PRE_WINDOW:
++          assert(event.context);
++          beginWindowRender(event.context->get());
++          break;
+         case RENDER_POST_WINDOW: endWindowRender(); break;
+         // defensive: both stages are past the last renderWindow of the frame, so
+         // a leaked guard is released and the sink drops its buffer references
+@@ -396,10 +402,10 @@ static void refreshSurfaceObserver() {
+     BackgroundDamageObserver::refreshEnabled();
+ }
+ 
+-using renderLayerFn = void (*)(Render::IHyprRenderer*, PHLLS, PHLMONITOR, const Time::steady_tp&, bool, bool);
++using renderLayerFn = Render::LayerRenderOriginalV2;
+ 
+-static void renderLayerWithOriginal(renderLayerFn original, Render::IHyprRenderer* thisptr, PHLLS layerSurface, PHLMONITOR monitor,
+-                           const Time::steady_tp& now, bool popups, bool lockscreen) {
++static void renderLayerWithOriginal(renderLayerFn original, Render::IHyprRenderer* thisptr, Render::CRenderContext& ctx, PHLLS layerSurface,
++                           PHLMONITOR monitor, const Time::steady_tp& now, bool popups, bool lockscreen, bool workspaceScene) {
+     const auto& config = g_pGlobalState->config;
+ 
+     // layers:enabled can flip without a config reload (hyprctl keyword), so follow it
+@@ -411,16 +417,16 @@ static void renderLayerWithOriginal(renderLayerFn original, Render::IHyprRendere
+     // pipeline while that snapshot is being captured: the snapshot framebuffer
+     // starts transparent/black, so sampling it as a background can bake a black
+     // rectangle into the fade-out snapshot.
+-    if (g_pHyprRenderer->m_bRenderingSnapshot) {
+-        original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++    if (ctx.m_renderingSnapshot) {
++        original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+         return;
+     }
+ 
+     // Leave a foreign render entirely alone: no cache creation, no generation bump,
+     // no layer registration. Its framebuffer holds content the real frame must not
+     // inherit, and its geometry is not the one our caches are keyed on.
+-    if (RenderGuards::isForeignRender()) {
+-        original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++    if (workspaceScene || RenderGuards::isForeignRender(ctx)) {
++        original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+         return;
+     }
+ 
+@@ -444,13 +450,13 @@ static void renderLayerWithOriginal(renderLayerFn original, Render::IHyprRendere
+         }
+ 
+         if (!layerSurface->mapped()) {
+-            original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++            original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+             return;
+         }
+ 
+         float alpha = layerSurface->alpha().getTotal();
+         if (alpha < 0.001f) {
+-            original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++            original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+             return;
+         }
+ 
+@@ -458,13 +464,13 @@ static void renderLayerWithOriginal(renderLayerFn original, Render::IHyprRendere
+         // explicit empty region): render as Hyprland normally would
+         const auto maskSource = it->second->resolveMaskSource();
+         if (maskSource == CGlassLayerSurface::EMaskSource::NONE) {
+-            original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++            original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+             return;
+         }
+ 
+         // Pre-surface: sample+blur background, redirect currentFB → temp FBO
+         CGlassLayerPassElement::SGlassLayerPassData preData{it->second, alpha};
+-        g_pHyprRenderer->m_renderPass.add(makeUnique<CGlassLayerPassElement>(preData));
++        g_pHyprRenderer->currentPass(ctx).add(makeUnique<CGlassLayerPassElement>(preData));
+ 
+         const bool manageBlur = config.layersManageBlur && **config.layersManageBlur;
+         std::optional<SLayerBlurSuppression> blurSuppression;
+@@ -476,23 +482,22 @@ static void renderLayerWithOriginal(renderLayerFn original, Render::IHyprRendere
+         // Original renderLayer: surface renders into the redirected temp FBO.
+         // The suppression must wrap only this call: shouldBlur() runs inside it,
+         // and the composite element must later see the real protocol state.
+-        original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++        original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+         blurSuppression.reset();
+ 
+         // Post-surface: restore currentFB, apply glass masked by temp FBO alpha, blit surface
+         CGlassLayerCompositeElement::SGlassLayerCompositeData postData{it->second, alpha, maskSource};
+-        g_pHyprRenderer->m_renderPass.add(makeUnique<CGlassLayerCompositeElement>(postData));
++        g_pHyprRenderer->currentPass(ctx).add(makeUnique<CGlassLayerCompositeElement>(postData));
+ 
+         it->second->damageIfMoved();
+         return;
+     }
+ 
+     // Call the original renderLayer
+-    original(thisptr, layerSurface, monitor, now, popups, lockscreen);
++    original(thisptr, ctx, layerSurface, monitor, now, popups, lockscreen, workspaceScene);
+ }
+ 
+-#if defined(__aarch64__)
+-static Render::UnregisterLayerRenderV1 unregisterLayerRender = nullptr;
++static Render::UnregisterLayerRenderV2 unregisterLayerRender = nullptr;
+ 
+ static void unregisterPortableLayerBackend() {
+     if (!g_pGlobalState || !g_pGlobalState->portableLayerBackend)
+@@ -501,12 +506,6 @@ static void unregisterPortableLayerBackend() {
+     g_pGlobalState->portableLayerBackend = false;
+     unregisterLayerRender = nullptr;
+ }
+-#else
+-static void hkRenderLayer(Render::IHyprRenderer* thisptr, PHLLS layerSurface, PHLMONITOR monitor,
+-                          const Time::steady_tp& now, bool popups, bool lockscreen) {
+-    renderLayerWithOriginal((renderLayerFn)g_pGlobalState->renderLayerHook->m_original, thisptr, layerSurface, monitor, now, popups, lockscreen);
+-}
+-#endif
+ 
+ // ── Subsurface item glass support ────────────────────────────────────────────
+ //
+@@ -520,10 +519,20 @@ static void hkRenderLayer(Render::IHyprRenderer* thisptr, PHLLS layerSurface, PH
+ // element — surfaces, borders, shadows, our own layer elements — funnels
+ // through on its way into the pass.
+ 
+-using renderPassAddFn = void (*)(Render::CRenderPass*, UP<IPassElement>&&);
++static Render::PassAddOriginalV1 passAddOriginal = nullptr;
++static Render::UnregisterPassAddV1 unregisterPassAdd = nullptr;
++static void renderPassAddWithOriginal(Render::PassAddOriginalV1, Render::CRenderPass*, UP<IPassElement>&&);
++
++static void unregisterPortablePassBackend() {
++    if (!g_pGlobalState || !g_pGlobalState->portablePassBackend)
++        return;
++    unregisterPassAdd(PHANDLE, renderPassAddWithOriginal);
++    g_pGlobalState->portablePassBackend = false;
++    unregisterPassAdd = nullptr;
++}
+ 
+ static void callOriginalRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+-    ((renderPassAddFn)g_pGlobalState->renderPassAddHook->m_original)(pass, std::move(el));
++    passAddOriginal(pass, std::move(el));
+ }
+ 
+ // Same enable/disable resolution as the window's own glass (tags, global
+@@ -593,7 +602,7 @@ static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+             // Corners on the window's own corners follow the compositor's
+             // window rounding, which the client cannot know.
+             {
+-                const float wr   = window->presentation().rounding() * scale;
++                const float wr   = window->presentation().rounding().max() * scale;
+                 const bool  l    = std::abs(glassRaw.x - pixel->x) < 1.0, r = std::abs(glassRaw.x + glassRaw.w - pixel->x - pixel->w) < 1.0;
+                 const bool  t    = std::abs(glassRaw.y - pixel->y) < 1.0, b = std::abs(glassRaw.y + glassRaw.h - pixel->y - pixel->h) < 1.0;
+                 const bool  on[4] = {l && t, r && t, r && b, l && b};
+@@ -609,10 +618,10 @@ static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+                 .monitor       = data.pMonitor,
+                 .glassBox      = WindowGeometry::applyMonitorTransform(glassRaw, monitor),
+                 .radii         = SubsurfaceGeometry::permuteRadiiForMonitorTransform(radii, monitor),
+-                .windowRadius  = window->presentation().rounding() * scale,
++                .windowRadius  = window->presentation().rounding().max() * scale,
+                 .alpha         = std::clamp(data.alpha * data.fadeAlpha, 0.0f, 1.0f),
+                 // Snapshots and screencopy replays reuse the cached backdrop.
+-                .resample      = !g_pHyprRenderer->m_bRenderingSnapshot && !RenderGuards::isForeignRender(),
++                .resample      = !g_pHyprRenderer->context().m_renderingSnapshot && !RenderGuards::isForeignRender(g_pHyprRenderer->context()),
+                 .logicalBounds = CBox{logical.x + hints->x, logical.y + hints->y, hints->width, hints->height}.expand(AppleGlass::reachPoints(*params)),
+             };
+             if (const auto windowBox = WindowGeometry::computeWindowBox(window, monitor))
+@@ -642,7 +651,7 @@ static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+     // reasoning as hkRenderLayer. A foreign render (overview/screencopy replay,
+     // or one with its own render modifier already set) must not create or
+     // touch any of our per-surface state either.
+-    if (g_pHyprRenderer->m_bRenderingSnapshot || RenderGuards::isForeignRender()) {
++    if (g_pHyprRenderer->context().m_renderingSnapshot || RenderGuards::isForeignRender(g_pHyprRenderer->context())) {
+         callOriginalRenderPassAdd(pass, std::move(el));
+         return;
+     }
+@@ -719,8 +728,15 @@ static void hkRenderPassAdd(Render::CRenderPass* pass, UP<IPassElement>&& el) {
+ // Only warn about the missing CRenderPass::add hook once config is actually
+ // loaded and the feature is turned on — called after every config reload so
+ // a user who enables subsurfaces later still gets told.
++static void renderPassAddWithOriginal(Render::PassAddOriginalV1 original, Render::CRenderPass* pass, UP<IPassElement>&& element) {
++    const auto previous = passAddOriginal;
++    const Hyprutils::Utils::CScopeGuard restore([previous] { passAddOriginal = previous; });
++    passAddOriginal = original;
++    hkRenderPassAdd(pass, std::move(element));
++}
++
+ static void notifySubsurfaceHookFailure() {
+-    if (!g_pGlobalState || g_pGlobalState->renderPassAddHook || g_pGlobalState->subsurfaceHookFailureNotified)
++    if (!g_pGlobalState || g_pGlobalState->portablePassBackend || g_pGlobalState->subsurfaceHookFailureNotified)
+         return;
+ 
+     const auto& config = g_pGlobalState->config;
+@@ -800,24 +816,24 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) try {
+         }));
+ 
+     g_pGlobalState->listeners.push_back(Event::bus()->m_events.render.stage.listen(
+-        [](eRenderStage stage) { onRenderStage(stage); }));
++        [](Event::SRenderStageEvent event) { onRenderStage(event); }));
+ 
+     // Render-order fingerprint: reset the running hash at RENDER_BEGIN, then at
+     // RENDER_LAST_MOMENT compare it to last frame's and bump scene generation on
+     // a change. Both fire inside renderMonitor() strictly before endRender() runs
+     // the render pass, so a bump here reaches this same frame's resample checks.
+     g_pGlobalState->listeners.push_back(Event::bus()->m_events.render.stage.listen(
+-        [](eRenderStage stage) {
+-            if (stage != RENDER_BEGIN)
++        [](Event::SRenderStageEvent event) {
++            if (event.stage != RENDER_BEGIN)
+                 return;
+-            if (const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock())
++            if (const auto monitor = event.monitor)
+                 g_pGlobalState->renderFingerprints[monitor->m_id].runningHash = 0;
+         }));
+     g_pGlobalState->listeners.push_back(Event::bus()->m_events.render.stage.listen(
+-        [](eRenderStage stage) {
+-            if (stage != RENDER_LAST_MOMENT)
++        [](Event::SRenderStageEvent event) {
++            if (event.stage != RENDER_LAST_MOMENT)
+                 return;
+-            const auto monitor = g_pHyprRenderer->m_renderData.pMonitor.lock();
++            const auto monitor = event.monitor;
+             if (!monitor)
+                 return;
+             auto& fingerprint = g_pGlobalState->renderFingerprints[monitor->m_id];
+@@ -860,87 +876,39 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) try {
+     // Shadows must be enabled for the glass effect to sample the correct background.
+     // Force-enable if the user has disabled them.
+     const auto shadowEnabled = Config::mgr()->getConfigValue("decoration:shadow:enabled");
+-    auto* const PSHADOWENABLED = reinterpret_cast<Hyprlang::INT* const*>(shadowEnabled.dataptr);
++    auto* const PSHADOWENABLED = reinterpret_cast<Config::BOOL* const*>(shadowEnabled.dataptr);
+     if (PSHADOWENABLED && !**PSHADOWENABLED) {
+         HyprlandAPI::invokeHyprctlCommand("keyword", "decoration:shadow:enabled true");
+     }
+ 
+-    for (auto& window : Desktop::viewState()->windows()) {
++    for (auto& window : Desktop::windowState()->windows()) {
+         if (window->isHidden() || !window->mapped())
+             continue;
+         onNewWindow(window);
+     }
+ 
+-    // ARM uses the fork's explicit callback, not architecture-specific trampolines.
+-#if defined(__aarch64__)
+-    const auto registerLayerRender = reinterpret_cast<Render::RegisterLayerRenderV1>(dlsym(RTLD_DEFAULT, "hyprland_register_layer_render_v1"));
+-    unregisterLayerRender = reinterpret_cast<Render::UnregisterLayerRenderV1>(dlsym(RTLD_DEFAULT, "hyprland_unregister_layer_render_v1"));
++    // Both architectures use compositor-owned callbacks with unload cleanup.
++    const auto registerLayerRender = reinterpret_cast<Render::RegisterLayerRenderV2>(dlsym(RTLD_DEFAULT, "hyprland_register_layer_render_v2"));
++    unregisterLayerRender = reinterpret_cast<Render::UnregisterLayerRenderV2>(dlsym(RTLD_DEFAULT, "hyprland_unregister_layer_render_v2"));
+     if (registerLayerRender && unregisterLayerRender)
+         g_pGlobalState->portableLayerBackend = registerLayerRender(PHANDLE, renderLayerWithOriginal);
+ 
+     if (!g_pGlobalState->portableLayerBackend) {
+         HyprlandAPI::addNotificationV2(PHANDLE, {
+             {"text", std::string(registerLayerRender && unregisterLayerRender ?
+-                "[hyprglass] Portable layer render v1 registration rejected (another owner)" :
+-                "[hyprglass] Portable layer render v1 API missing; use the matching patched Hyprland")},
+-            {"time", (uint64_t)5000},
+-            {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
+-        });
+-    }
+-#else
+-    // Hook renderLayer for layer surface glass support
+-    bool renderLayerFound = false;
+-    auto renderLayerMatches = HyprlandAPI::findFunctionsByName(PHANDLE, "renderLayer");
+-    for (const auto& match : renderLayerMatches) {
+-        // Match the overload: Render::IHyprRenderer::renderLayer(PHLLS, PHLMONITOR, steady_tp, bool, bool)
+-        if (match.demangled.contains("renderLayer") && match.demangled.contains("LayerSurface")) {
+-            renderLayerFound = true;
+-            g_pGlobalState->renderLayerHook = HyprlandAPI::createFunctionHook(PHANDLE, match.address, (void*)hkRenderLayer);
+-            // createFunctionHook succeeds even when another plugin already owns the
+-            // address; only hook() reports that, and m_original then stays null
+-            if (g_pGlobalState->renderLayerHook && !g_pGlobalState->renderLayerHook->hook()) {
+-                HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderLayerHook);
+-                g_pGlobalState->renderLayerHook = nullptr;
+-            }
+-            break;
+-        }
+-    }
+-
+-    if (!g_pGlobalState->renderLayerHook) {
+-        HyprlandAPI::addNotificationV2(PHANDLE, {
+-            {"text", std::string(renderLayerFound ?
+-                "[hyprglass] Could not hook renderLayer (symbol found, hook failed — possibly already hooked by another plugin) — layer glass disabled" :
+-                "[hyprglass] Could not hook renderLayer (symbol not found) — layer glass disabled")},
++                "[hyprglass] Portable layer render v2 registration rejected (another owner)" :
++                "[hyprglass] Portable layer render v2 API missing; use the matching patched Hyprland")},
+             {"time", (uint64_t)5000},
+             {"color", CHyprColor{1.0, 0.8, 0.2, 1.0}},
+         });
+     }
+-
+-#endif
+-    // Hook CRenderPass::add for subsurface item glass support.
+-    // findFunctionsByName() greps the MANGLED symbol table (see
+-    // HyprlandAPI::findFunctionsByName, PluginAPI.cpp) — Itanium mangling has no
+-    // "::", so "CRenderPass::add" would never match there (only in the
+-    // demangled copy it separately keeps for the match's .demangled field).
+-    // "CRenderPass3add" is the mangled nested-name substring
+-    // (_ZN6Render11CRenderPass3addE...) and is confirmed unique in the running
+-    // binary; the demangled double-check below is what actually verifies it.
+-    bool renderPassAddFound = false;
+-    auto renderPassAddMatches = HyprlandAPI::findFunctionsByName(PHANDLE, "CRenderPass3add");
+-    for (const auto& match : renderPassAddMatches) {
+-        if (match.demangled.contains("CRenderPass::add") && match.demangled.contains("IPassElement")) {
+-            renderPassAddFound = true;
+-            g_pGlobalState->renderPassAddHook = HyprlandAPI::createFunctionHook(PHANDLE, match.address, (void*)hkRenderPassAdd);
+-            if (g_pGlobalState->renderPassAddHook && !g_pGlobalState->renderPassAddHook->hook()) {
+-                HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderPassAddHook);
+-                g_pGlobalState->renderPassAddHook = nullptr;
+-            }
+-            break;
+-        }
+-    }
++    const auto registerPassAdd = reinterpret_cast<Render::RegisterPassAddV1>(dlsym(RTLD_DEFAULT, "hyprland_register_pass_add_v1"));
++    unregisterPassAdd = reinterpret_cast<Render::UnregisterPassAddV1>(dlsym(RTLD_DEFAULT, "hyprland_unregister_pass_add_v1"));
++    if (registerPassAdd && unregisterPassAdd)
++        g_pGlobalState->portablePassBackend = registerPassAdd(PHANDLE, renderPassAddWithOriginal);
+ 
+     // the failure notification waits for the config: see notifySubsurfaceHookFailure()
+-    g_pGlobalState->renderPassAddSymbolFound = renderPassAddFound;
++    g_pGlobalState->renderPassAddSymbolFound = registerPassAdd != nullptr;
+ 
+     // Isolated prototype: do not reload the user's monitor configuration.
+     initConfigPointers(PHANDLE, g_pGlobalState->config);
+@@ -954,21 +922,20 @@ APICALL EXPORT PLUGIN_DESCRIPTION_INFO PLUGIN_INIT(HANDLE handle) try {
+ 
+     // Last: a PLUGIN_INIT that throws is unloaded without PLUGIN_EXIT, which
+     // would leave the persistent helper calling back into this library.
+-    ItemHints::init();
++    if (g_pGlobalState->portablePassBackend)
++        ItemHints::init();
+ 
+     return {std::string(PLUGIN_NAME), std::string(PLUGIN_DESCRIPTION), std::string(PLUGIN_AUTHOR), std::string(PLUGIN_VERSION)};
+ } catch (...) {
+     // Hyprland may dlclose a failed PLUGIN_INIT without calling PLUGIN_EXIT.
+-#if defined(__aarch64__)
++    unregisterPortablePassBackend();
+     unregisterPortableLayerBackend();
+-#endif
+     throw;
+ }
+ 
+ APICALL EXPORT void PLUGIN_EXIT() {
+-#if defined(__aarch64__)
++    unregisterPortablePassBackend();
+     unregisterPortableLayerBackend();
+-#endif
+     if (!g_pGlobalState)
+         return;
+ 
+@@ -983,13 +950,14 @@ APICALL EXPORT void PLUGIN_EXIT() {
+     // drop the redirect and the sink's elements while the plugin is still mapped
+     g_pGlobalState->dedupe.reset();
+ 
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CGlassPassElement");
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CGlassLayerPassElement");
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CGlassLayerCompositeElement");
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CGlassSubsurfacePassElement");
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CGlassSubsurfaceCompositeElement");
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CAppleGlassPassElement");
+-    g_pHyprRenderer->m_renderPass.removeAllOfType("CDesktopAffinityCapture");
++    auto& pass = g_pHyprRenderer->context().m_pass;
++    pass.removeAllOfType("CGlassPassElement");
++    pass.removeAllOfType("CGlassLayerPassElement");
++    pass.removeAllOfType("CGlassLayerCompositeElement");
++    pass.removeAllOfType("CGlassSubsurfacePassElement");
++    pass.removeAllOfType("CGlassSubsurfaceCompositeElement");
++    pass.removeAllOfType("CAppleGlassPassElement");
++    pass.removeAllOfType("CDesktopAffinityCapture");
+ 
+     Diagnostics::shutdown();
+ 
+@@ -999,16 +967,6 @@ APICALL EXPORT void PLUGIN_EXIT() {
+     }
+     g_pGlobalState->decorations.clear();
+ 
+-    if (g_pGlobalState->renderLayerHook) {
+-        HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderLayerHook);
+-        g_pGlobalState->renderLayerHook = nullptr;
+-    }
+-
+-    if (g_pGlobalState->renderPassAddHook) {
+-        HyprlandAPI::removeFunctionHook(PHANDLE, g_pGlobalState->renderPassAddHook);
+-        g_pGlobalState->renderPassAddHook = nullptr;
+-    }
+-
+     g_pGlobalState->layerSurfaces.clear();
+     g_pGlobalState->subsurfaceGlass.clear();
+     AppleGlass::clearStates();

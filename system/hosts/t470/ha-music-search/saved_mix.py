@@ -1,6 +1,6 @@
 
 
-MIX_PROMPT = '''For music by an artist, songs/tracks (plural), genres, Japanese music, random music or any library filters, use media_player__saved_mix directly, once, without asking. Use artists even for one artist. Japanese songs means japanese=true, no genre. Resolve pronouns from conversation. Never relax filters or use catalog search on failure. Exact single songs, whole named albums and named playlists use normal media search.'''
+MIX_PROMPT = '''For music by an artist, songs/tracks (plural), genres, Japanese music, random music or any library filters, use media_player__saved_mix directly, once, without asking. Use artists even for one artist. Japanese songs means japanese=true, no genre. Resolve pronouns from conversation. Never relax filters or use catalog search on failure. Exact single songs, whole named albums and named playlists use the official music-assistant__ MCP tools when available.'''
 
 
 class SavedMixTool(Tool):

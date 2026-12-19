@@ -19,11 +19,12 @@ notify_pairing_pin() {
   fi
 }
 
-pin_pattern='Pairing required: enter PIN ([0-9]+) on the server\.'
+pin_pattern='Pairing required: enter (PIN|pairing code) ([0-9 -]+) on the server\.'
 
 "$@" 2>&1 | while IFS= read -r line || [[ -n $line ]]; do
   printf '%s\n' "$line"
   if [[ $line =~ $pin_pattern ]]; then
-    notify_pairing_pin "${BASH_REMATCH[1]}" &
+    pin=${BASH_REMATCH[2]//[ -]/}
+    notify_pairing_pin "$pin" &
   fi
 done

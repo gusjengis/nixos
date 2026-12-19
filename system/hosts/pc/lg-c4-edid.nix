@@ -15,16 +15,30 @@ in
     before = [ "systemd-user-sessions.service" "display-manager.service" ];
     after = [ "systemd-modules-load.service" "sys-kernel-debug.mount" ];
     requires = [ "sys-kernel-debug.mount" ];
-    path = [ pkgs.coreutils ];
+    path = [ pkgs.coreutils pkgs.diffutils ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
     };
     script = ''
+      # sysfs reports EDID size as 0, and cmp -s trusts file sizes. Compare a
+      # regular-file snapshot instead.
+      current=$(mktemp)
+      trap 'rm -f "$current"' EXIT
+      edid_matches() {
+        cat "$1/edid" > "$current" || return 2
+        cmp -s "$current" "$2"
+      }
+
       for connector in /sys/class/drm/card*-HDMI-A-1; do
         # Never substitute a captured EDID for a different display/firmware.
-        if ! cmp -s "$connector/edid" ${edid}/original.bin; then
+        # cmp exits 1 for different files; any other failure must fail the unit.
+        status=0
+        edid_matches "$connector" ${edid}/original.bin || status=$?
+        if [ "$status" -eq 1 ]; then
           continue
+        elif [ "$status" -ne 0 ]; then
+          exit "$status"
         fi
         card=$(basename "$connector")
         card=''${card%-HDMI-A-1}
@@ -33,7 +47,7 @@ in
         test -w "$override"
         cat ${edid}/lg-c4-42.bin > "$override"
         echo detect > "$connector/status"
-        cmp "$connector/edid" ${edid}/lg-c4-42.bin
+        edid_matches "$connector" ${edid}/lg-c4-42.bin
         echo "LG C4 physical size corrected to 930 x 523 mm on $card/HDMI-A-1"
         exit 0
       done

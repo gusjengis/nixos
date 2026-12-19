@@ -75,13 +75,39 @@
 +            played.append(entity_id)
          return ToolResult(data={"success": True})
  
-@@ -309,2 +309,7 @@
+@@ -309,2 +309,9 @@
 -        tools.extend([MediaSearchTool(), MediaPlayTool()])
 -    return LLMTools(tools=tools)
 +        from homeassistant.voice_confirm import music_turn
 +        turn = music_turn.get()
 +        tools.append(SavedMixTool())
-+        if not turn or not turn['mix_only']:
++        mcp_music = any(e.state.value == 'loaded' and e.data.get('server_name') == 'Music Assistant'
++                        for e in hass.config_entries.async_entries('mcp'))
++        if not mcp_music and (not turn or not turn['mix_only']):
 +            tools.extend([MediaSearchTool(), MediaPlayTool()])
 +        return LLMTools(tools=tools, prompt=MIX_PROMPT)
 +    return LLMTools(tools=tools)
+--- components/conversation/chat_log.py
++++ components/conversation/chat_log.py
+@@ -534,8 +534,9 @@
+             tool_call_tasks = {}
+         for tool_input in content.tool_calls:
+             if tool_input.id not in tool_call_tasks and not tool_input.external:
++                from homeassistant import voice_confirm
+                 tool_call_tasks[tool_input.id] = self.hass.async_create_task(
+-                    self.llm_api.async_call_tool(tool_input),
++                    voice_confirm.call_tool(self.hass, self.llm_api, tool_input),
+                     name=f"llm_tool_{tool_input.id}",
+                 )
+ 
+@@ -631,8 +632,9 @@
+                             if self.llm_api is None:
+                                 raise ValueError("No LLM API configured")
+ 
++                            from homeassistant import voice_confirm
+                             tool_call_tasks[tool_call.id] = self.hass.async_create_task(
+-                                self.llm_api.async_call_tool(tool_call),
++                                voice_confirm.call_tool(self.hass, self.llm_api, tool_call),
+                                 name=f"llm_tool_{tool_call.id}",
+                             )
+                 if self.delta_listener:

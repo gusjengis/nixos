@@ -1,26 +1,20 @@
-diff --git a/sendspin/daemon/daemon.py b/sendspin/daemon/daemon.py
-index 590ef8d..b41ab9c 100644
 --- a/sendspin/daemon/daemon.py
 +++ b/sendspin/daemon/daemon.py
-@@ -12,13 +12,16 @@ from typing import TYPE_CHECKING
+@@ -11,11 +11,12 @@
  
  from aiohttp import ClientError, web
  from aiosendspin.client import ClientListener, PairingSupport, SendspinClient
 +from aiosendspin.models.artwork import ArtworkChannel, ClientHelloArtworkSupport
- from aiosendspin.models.core import GroupUpdateServerPayload, ServerCommandPayload
+ from aiosendspin.models.core import ServerCommandPayload
  from aiosendspin.models.player import ClientHelloPlayerSupport, SupportedAudioFormat
+ from aiosendspin.noise.driver import HandshakeAbortedError
  from aiosendspin_mpris import MPRIS_AVAILABLE, SendspinMpris
- from aiosendspin.models.types import (
-     Activity,
-+    ArtworkSource,
-     GoodbyeReason,
-     PairAbortReason,
-+    PictureFormat,
-     PlaybackStateType,
-     PlayerCommand,
-     Roles,
-@@ -90,9 +93,20 @@ class SendspinDaemon:
-     def _create_client(self) -> SendspinClient:
+-from aiosendspin.models.types import PairAbortReason, PlayerCommand, Roles
++from aiosendspin.models.types import ArtworkSource, PairAbortReason, PictureFormat, PlayerCommand, Roles
+ 
+ from sendspin.audio_devices import AudioDevice, detect_supported_audio_formats
+ from sendspin.audio_connector import AudioStreamHandler
+@@ -81,8 +82,19 @@
          """Create a new SendspinClient instance."""
          assert self._audio_handler is not None
          client_roles = [Roles.PLAYER]
@@ -33,19 +27,33 @@ index 590ef8d..b41ab9c 100644
 +                    ArtworkChannel(
 +                        source=ArtworkSource.ALBUM,
 +                        format=PictureFormat.PNG,
-+                        media_width=512,
-+                        media_height=512,
++                        width=512,
++                        height=512,
 +                    )
 +                ]
 +            )
  
          supported_formats = detect_supported_audio_formats(self._args.audio_device)
          if self._args.preferred_format is not None:
-@@ -114,6 +128,7 @@ class SendspinDaemon:
+@@ -103,6 +115,7 @@
+                 supported_formats=supported_formats,
                  buffer_capacity=32_000_000,
-                 supported_commands=[PlayerCommand.VOLUME, PlayerCommand.MUTE],
              ),
-+            artwork_support=artwork_support,
-             static_delay_ms=self._static_delay_ms,
-             state_supported_commands=[PlayerCommand.SET_STATIC_DELAY],
-             initial_volume=self._audio_handler.volume,
++            artwork_channels=artwork_support.channels if artwork_support else None,
+             output_delay_ms=self._output_delay_ms,
+             state_supported_commands=[
+                 PlayerCommand.VOLUME,
+@@ -419,6 +432,13 @@
+ 
+     def _on_stream_event(self, event: str) -> None:
+         """Handle stream lifecycle events by running hooks."""
++        # Modern servers need not send the deprecated group playback state.
++        # Reflect the local audio lifecycle in desktop transport status too.
++        if self._mpris is not None:
++            from aiosendspin.models.types import PlaybackStateType
++            self._mpris.set_playback_state(
++                PlaybackStateType.PLAYING if event == "start" else PlaybackStateType.PAUSED
++            )
+         hook = self._args.hook_start if event == "start" else self._args.hook_stop
+         if not hook:
+             return

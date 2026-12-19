@@ -54,6 +54,28 @@ async def before_music(source):
         raise IntentHandleError('The speaker was not ready to play music')
 
 
+async def call_tool(hass, api, tool_input):
+    """Keep the PC audio handoff around native Music Assistant MCP calls."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    name = tool_input.tool_name
+    args = tool_input.tool_args
+    music = name.startswith('music-assistant__')
+    tool = name.removeprefix('music-assistant__') if music else ''
+    turn = music_turn.get()
+    if turn and turn['mix_only'] and tool in ('play', 'search_music'):
+        raise HomeAssistantError('Use media_player__saved_mix for this library mix; do not search the catalog.')
+    starts_audio = (tool == 'play' and args.get('mode', 'replace') == 'replace') or (
+        tool == 'control_player' and args.get('command') in ('play', 'play_pause', 'next', 'previous'))
+    played = playback.get()
+    if starts_audio and played is not None and not await chime(hass):
+        raise HomeAssistantError('The speaker was not ready to play music')
+    result = await api.async_call_tool(tool_input)
+    if starts_audio and played is not None and not result.error:
+        played.append(args.get('player'))
+    return result
+
+
 async def confirm(hass, result, played=False):
     response = result.response
     source = response.intent

@@ -6,23 +6,9 @@
 }:
 
 let
-  # Both nixpkgs's `aiosendspin` (6.0.5) and PyPI's latest released
-  # `sendspin` (7.5.0, hard-pinned to `aiosendspin~=6.0.1`) predate a fix
-  # upstream shipped days ago: Music Assistant's server/state messages now
-  # include a "seek" entry in supported_commands that aiosendspin <9.1.1
-  # doesn't recognize as a valid MediaCommand, so mashumaro rejects the
-  # *entire* message and supported_commands never updates from empty.
-  # Concretely: canPlay/canPause/canGoNext/canGoPrevious all read as
-  # permanently false over MPRIS, so playback itself keeps working (it
-  # doesn't depend on server/state) but every transport control -- buttons
-  # here, media keys, playerctl -- silently no-ops.
-  #
-  # Fixed upstream in Sendspin-Protocol/sendspin#277 (bumped to
-  # aiosendspin~=9.1.1) but not yet cut as a PyPI release, so this builds
-  # `sendspin` straight from that commit instead of nixpkgs's frozen 7.5.0,
-  # with `aiosendspin` overridden to match. Re-check for a new PyPI release
-  # (or nixpkgs catching up) next time this is touched, and drop this
-  # whole override in favor of plain `pkgs.python3Packages.sendspin` if so.
+  # nixpkgs still packages Sendspin 7.5.0. Use released 9.1.0 with its
+  # declared aiosendspin~=10.2.2 dependency (not incompatible latest 14).
+  # Preserve local artwork, position and thread-safe MPRIS integration.
   python = pkgs.python3.override {
     packageOverrides = pySelf: pySuper: {
       # New dependency of aiosendspin>=7 (pairing/encryption); not yet in
@@ -40,17 +26,19 @@ let
       };
 
       aiosendspin = pySuper.aiosendspin.overridePythonAttrs (old: {
-        version = "9.1.1";
-        src = pkgs.fetchFromGitHub {
-          owner = "Sendspin";
-          repo = "aiosendspin";
-          rev = "9.1.1";
-          hash = "sha256-ZWYUmiAhxzb/B4lRPuEe35tCeuO5tduZXCg6FpW8PlU=";
+        version = "10.2.2";
+        # Release archives already contain their real version.
+        nativeBuildInputs = builtins.filter (p: p != pySelf.pyprojectVersionPatchHook)
+          (old.nativeBuildInputs or [ ]);
+        src = pkgs.fetchurl {
+          url = "https://files.pythonhosted.org/packages/75/14/186d35bc945c7d05cbfab77c7504beadadac58193e413ae0aba2264642e7/aiosendspin-10.2.2.tar.gz";
+          sha256 = "f848fff1822dd6b6ed11f40322e846751195a53420a88bb76bf3584a15f7818e";
         };
         propagatedBuildInputs = (old.propagatedBuildInputs or [ ]) ++ [
           pySelf.cpace
           pySelf.noiseprotocol
           pySelf.cryptography
+          pySelf.orjson
         ];
         # Test suite needs network/asyncio fixtures the sandbox doesn't
         # have; doesn't affect the built package.
@@ -67,15 +55,12 @@ let
       });
 
       sendspin = pySuper.sendspin.overridePythonAttrs (old: {
-        # pyproject.toml carries a "version set by GH action on release"
-        # 0.0.0 placeholder; nixpkgs's pyprojectVersionPatchHook rewrites it
-        # to match this (PEP 440 dev-release syntax, since it isn't tagged).
-        version = "7.5.0.dev20260917";
-        src = pkgs.fetchFromGitHub {
-          owner = "Sendspin-Protocol";
-          repo = "sendspin";
-          rev = "511645a9c685544250037f801b63bbc86b6e9000";
-          hash = "sha256-60cuvSwnLYX+XwgBLvPm5agvnH+9gWNk5Bz/SabYzKQ=";
+        version = "9.1.0";
+        nativeBuildInputs = builtins.filter (p: p != pySelf.pyprojectVersionPatchHook)
+          (old.nativeBuildInputs or [ ]);
+        src = pkgs.fetchurl {
+          url = "https://files.pythonhosted.org/packages/69/16/766565f0a46e4b5fa91d33788abe0cf26a253fa4a3031d01026eeca443f7/sendspin-9.1.0.tar.gz";
+          sha256 = "6950d4fca10e3bafca0588b98d342e6890ab053a2a7367b6406dbfcc3576ff09";
         };
         patches = (old.patches or [ ]) ++ [ ./sendspin-daemon-artwork.patch ];
         doCheck = false;
