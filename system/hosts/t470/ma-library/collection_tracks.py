@@ -89,10 +89,8 @@ async def collection_tracks(mass, *, membership=None):
                 return entry['tracks']
             try:
                 async with semaphore:
-                    if kind == 'album':
-                        tracks = await mass.music.albums.tracks(item.item_id, item.provider)
-                    else:
-                        tracks = [track async for track in mass.music.playlists.tracks(item.item_id, item.provider)]
+                    controller = mass.music.albums if kind == 'album' else mass.music.playlists
+                    tracks = await controller.tracks(item.item_id, item.provider, limit=None)
                 tracks = [track for track in unique_tracks(tracks)
                           if any(mapping.available and mapping.provider_instance in scope[1]
                                  for mapping in track.provider_mappings)]

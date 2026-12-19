@@ -1,0 +1,305 @@
+diff --git a/src/components/ItemsListing.vue b/src/components/ItemsListing.vue
+index 828757fa..8df84fbe 100644
+--- a/src/components/ItemsListing.vue
++++ b/src/components/ItemsListing.vue
+@@ -331,6 +331,7 @@
+             :class="`col-${gridColumnCount}`"
+           >
+             <PanelviewItem
++              :play-action="listingAction(item)"
+               :item="item"
+               :is-selected="isSelected(item)"
+               :show-checkboxes="showCheckboxes && !isParentDirItem(item)"
+@@ -372,6 +373,7 @@
+               </div>
+               <TrackTableRow
+                 v-else-if="showTrackTable"
++                :play-action="listingAction(item)"
+                 :item="item"
+                 :index="index"
+                 :data-listing-index="index"
+@@ -397,6 +399,7 @@
+               />
+               <ListviewItem
+                 v-else
++                :play-action="listingAction(item)"
+                 :item="item"
+                 :data-listing-index="index"
+                 :album-track-view="itemtype === 'albumtracks'"
+@@ -601,6 +604,7 @@ import {
+   MediaItemTypeOrItemMapping,
+   MediaType,
+   PlaybackState,
++  QueueOption,
+   PodcastEpisode,
+   ProviderFeature,
+   ProviderType,
+@@ -727,6 +731,7 @@ export interface Props {
+   extraMenuItems?: ToolBarMenuItem[];
+   // loadPagedData callback is provided for serverside paging/sorting
+   loadPagedData?: LoadPagedDataFn;
++  loadPlaybackData?: LoadPagedDataFn;
+   // loadLetterIndex callback gives a listing sorted by name its jump-to-letter bar
+   loadLetterIndex?: LoadLetterIndexFn;
+   limit?: number;
+@@ -1842,7 +1847,50 @@ const isLibraryItem = computed(() => {
+   return libraryItemTypes.includes(props.itemtype);
+ });
+ 
++const loadingContextQueue = ref(false);
++function listingAction(item: MediaItemTypeOrItemMapping) {
++  const loadPage = props.loadPlaybackData;
++  if (!loadPage || !store.activePlayer?.available) return undefined;
++  return async () => {
++    const player = store.activePlayer;
++    if (!player?.available || loadingContextQueue.value) return;
++    const queue = store.activePlayerQueue;
++    const queue_id = queue?.queue_id ?? player.player_id;
++    const shuffle = queue?.shuffle_enabled ?? false;
++    const snapshot = {
++      ...params.value,
++      ...displayedSort.value,
++      limit: 500,
++      refresh: false,
++    };
++    loadingContextQueue.value = true;
++    try {
++      const uris = new Set<string>();
++      for (let offset = 0; ; offset += snapshot.limit) {
++        const page = await loadPage({ ...snapshot, offset });
++        if (isDisposed()) return;
++        for (const track of page) uris.add(track.uri);
++        if (page.length < snapshot.limit) break;
++      }
++      const media = [...uris];
++      const start_index = media.indexOf(item.uri);
++      if (start_index < 0) throw new Error("Track no longer in listing");
++      await api.playMedia(media, QueueOption.REPLACE, {
++        start_index,
++        queue_id,
++        shuffle,
++      });
++    } catch (error) {
++      console.error("Failed to play listing", error);
++      toast.error(t("play_failed"));
++    } finally {
++      loadingContextQueue.value = false;
++    }
++  };
++}
++
+ const isPlayActionInProgress = computed(() => {
++  if (loadingContextQueue.value) return true;
+   if (!store.activePlayerQueue) return false;
+   return (
+     store.activePlayerQueue.extra_attributes?.play_action_in_progress === true
+diff --git a/src/components/ListviewItem.vue b/src/components/ListviewItem.vue
+index 949e2f1b..6c3c39d7 100644
+--- a/src/components/ListviewItem.vue
++++ b/src/components/ListviewItem.vue
+@@ -406,6 +406,7 @@ export interface Props {
+   showCheckboxes?: boolean;
+   showDetails?: boolean;
+   disablePlayButton?: boolean;
++  playAction?: () => void;
+   parentItem?: MediaItemType;
+   sortBy?: string;
+   sortField?: SortField;
+@@ -584,6 +585,7 @@ const onPlayAreaClick = function (evt: PointerEvent) {
+ };
+ 
+ const onPlayClick = function (evt: PointerEvent) {
++  if (compProps.playAction) return compProps.playAction();
+   handlePlayBtnClick(
+     compProps.item,
+     evt.clientX,
+diff --git a/src/components/PanelviewItem.vue b/src/components/PanelviewItem.vue
+index c2ae80b4..68c4e6cc 100644
+--- a/src/components/PanelviewItem.vue
++++ b/src/components/PanelviewItem.vue
+@@ -7,6 +7,7 @@
+     :show-checkboxes="showCheckboxes"
+     :is-playing="isPlaying"
+     :disable-play-button="disablePlayButton"
++    :play-action="playAction"
+     :parent-item="parentItem"
+     :sort-by="sortBy"
+     :sort-field="sortField"
+@@ -111,6 +112,7 @@ export interface Props {
+   isAvailable?: boolean;
+   isPlaying?: boolean;
+   disablePlayButton?: boolean;
++  playAction?: () => void;
+   parentItem?: MediaItemType;
+   sortBy?: string;
+   sortField?: SortField;
+diff --git a/src/components/discover/EditorialMediaCard.vue b/src/components/discover/EditorialMediaCard.vue
+index 2389b46b..dd3703cb 100644
+--- a/src/components/discover/EditorialMediaCard.vue
++++ b/src/components/discover/EditorialMediaCard.vue
+@@ -163,6 +163,7 @@ interface Props {
+   showCheckboxes?: boolean;
+   isPlaying?: boolean;
+   disablePlayButton?: boolean;
++  playAction?: () => void;
+   disabled?: boolean;
+   // circular artwork, for artist cards
+   round?: boolean;
+@@ -330,6 +331,7 @@ const onHold = (e: TouchEvent) => {
+ };
+ const onPlay = (e: MouseEvent) => {
+   if (props.showCheckboxes || props.disablePlayButton) return;
++  if (props.playAction) return props.playAction();
+   handlePlayBtnClick(
+     props.item,
+     e.clientX,
+diff --git a/src/components/track-table/TrackTableRow.vue b/src/components/track-table/TrackTableRow.vue
+index 3751bb36..38e36ef4 100644
+--- a/src/components/track-table/TrackTableRow.vue
++++ b/src/components/track-table/TrackTableRow.vue
+@@ -238,6 +238,7 @@ export interface Props {
+   isPlaying?: boolean;
+   showCheckboxes?: boolean;
+   disablePlayButton?: boolean;
++  playAction?: () => void;
+   // the handle stays focusable, so a keyboard move keeps its place while an
+   // edit of the playlist is held
+   reorderDisabled?: boolean;
+@@ -358,6 +359,7 @@ const { onHold, onTouchStart, swallowClickAfterHold } =
+ 
+ const onPlayClick = function (evt: MouseEvent) {
+   if (props.showCheckboxes) return;
++  if (props.playAction) return props.playAction();
+   handlePlayBtnClick(
+     props.item,
+     evt.clientX,
+diff --git a/src/composables/useProgressiveSearch.ts b/src/composables/useProgressiveSearch.ts
+index 77be47a2..68887296 100644
+--- a/src/composables/useProgressiveSearch.ts
++++ b/src/composables/useProgressiveSearch.ts
+@@ -13,6 +13,7 @@ import { computed, onScopeDispose, ref, watch, type Ref } from "vue";
+ 
+ // virtual search target for the server's library search
+ export const LIBRARY_SEARCH_TARGET = "library";
++const SHARE_LINK_SEARCH_TARGET = "share-link";
+ 
+ export const SEARCHABLE_MEDIA_TYPES = [
+   MediaType.TRACK,
+@@ -78,6 +79,10 @@ export function useProgressiveSearch(options: ProgressiveSearchOptions) {
+   // older search id are discarded
+   let currentSearchId = 0;
+ 
++  const shareLinkSearch = computed(() =>
++    /^https?:\/\//i.test(activeSearchTerm.value),
++  );
++
+   // the media type selection clamped to the allowed set
+   const selectedMediaTypes = computed(() =>
+     options.mediaTypes.value.filter((mediaType) =>
+@@ -160,6 +165,7 @@ export function useProgressiveSearch(options: ProgressiveSearchOptions) {
+ 
+   // a target deselected while its request is still out no longer counts
+   const loading = computed(() =>
++    pendingTargets.value.has(SHARE_LINK_SEARCH_TARGET) ||
+     enabledTargetIds.value.some((id) => pendingTargets.value.has(id)),
+   );
+ 
+@@ -168,6 +174,10 @@ export function useProgressiveSearch(options: ProgressiveSearchOptions) {
+   // name matches floated to the top.
+   const searchResult = computed<SearchResults | undefined>(() => {
+     if (!activeSearchTerm.value) return undefined;
++    // The server resolves share links, searches by title, and pins the linked
++    // item. Preserve that ranking instead of re-merging per-provider responses.
++    if (shareLinkSearch.value)
++      return providerResults.value[SHARE_LINK_SEARCH_TARGET] ?? emptyResults();
+     const query = activeSearchTerm.value.toLowerCase().trim();
+     const library = enabledTargetIds.value.includes(LIBRARY_SEARCH_TARGET)
+       ? providerResults.value[LIBRARY_SEARCH_TARGET]
+@@ -270,7 +280,10 @@ export function useProgressiveSearch(options: ProgressiveSearchOptions) {
+   const ensureTargetResults = function () {
+     if (!activeSearchTerm.value) return;
+     if (genreOnly.value) return;
+-    for (const targetId of enabledTargetIds.value) {
++    const targetIds = shareLinkSearch.value
++      ? [SHARE_LINK_SEARCH_TARGET]
++      : enabledTargetIds.value;
++    for (const targetId of targetIds) {
+       if (providerResults.value[targetId]) continue;
+       if (pendingTargets.value.has(targetId)) continue;
+       searchTarget(currentSearchId, targetId);
+@@ -291,9 +304,14 @@ export function useProgressiveSearch(options: ProgressiveSearchOptions) {
+     const started = Date.now();
+     let result: SearchResults | undefined;
+     try {
+-      result = await api.search(activeSearchTerm.value, mediaTypes, limit, [
+-        targetId,
+-      ]);
++      result = await api.search(
++        activeSearchTerm.value,
++        mediaTypes,
++        limit,
++        targetId === SHARE_LINK_SEARCH_TARGET
++          ? enabledTargetIds.value
++          : [targetId],
++      );
+     } catch (err) {
+       console.error(`Search on ${targetId} failed`, err);
+     }
+@@ -329,7 +347,10 @@ export function useProgressiveSearch(options: ProgressiveSearchOptions) {
+   // that has no result yet for the active query
+   watch(
+     () => enabledTargetIds.value.join(","),
+-    () => ensureTargetResults(),
++    () => {
++      if (shareLinkSearch.value) search(activeSearchTerm.value);
++      else ensureTargetResults();
++    },
+   );
+ 
+   // a request still out could otherwise schedule retries when it answers
+diff --git a/src/plugins/api/index.ts b/src/plugins/api/index.ts
+index 197a4f75..4dbbd315 100644
+--- a/src/plugins/api/index.ts
++++ b/src/plugins/api/index.ts
+@@ -137,6 +137,7 @@ const PROVIDER_STREAM_HELD_ERROR_CODE = 29;
+ 
+ export interface PlayMediaOptions {
+   start_item?: PlayableMediaItemType | string;
++  start_index?: number;
+   queue_id?: string;
+   sort_field?: SortField;
+   sort_direction?: SortDirection;
+@@ -3049,6 +3050,7 @@ export class MusicAssistantApi {
+       media,
+       option,
+       start_item: options.start_item,
++      start_index: options.start_index,
+       sort_by: options.sort_by,
+       sort_field: options.sort_field,
+       sort_direction: options.sort_direction,
+diff --git a/src/views/LibraryTracks.vue b/src/views/LibraryTracks.vue
+index 67a1b17c..4f77fdd9 100644
+--- a/src/views/LibraryTracks.vue
++++ b/src/views/LibraryTracks.vue
+@@ -8,6 +8,7 @@
+     :show-favorites-only-filter="true"
+     :show-track-number="false"
+     :load-paged-data="loadItems"
++    :load-playback-data="loadPlaybackItems"
+     :load-letter-index="loadLetterIndex"
+     :sort-listing="ListingType.LIBRARY_TRACKS"
+     library-toolbar
+@@ -110,8 +111,12 @@ const loadItems = async function (params: LoadDataParams) {
+   // the count only changes with the filters, and those start over from the
+   // first page: the pages after it keep the count they have
+   if (!params.offset) setTotals(params);
++  return loadPlaybackItems(params);
++};
++
++const loadPlaybackItems = async function (params: LoadDataParams) {
+   return await api.getLibraryTracks(
+-    params.favoritesOnly,
++    params.favoritesOnly || undefined,
+     params.search,
+     params.limit,
+     params.offset,

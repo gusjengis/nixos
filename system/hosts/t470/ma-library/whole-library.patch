@@ -26,15 +26,22 @@
  from music_assistant.controllers.webserver.helpers.auth_middleware import ImpersonatedUser
 +from music_assistant.helpers.collection_tracks import collection_tracks, unique_tracks
  from music_assistant.helpers.collections import (
-@@ -653,3 +654,12 @@
+@@ -192,1 +193,5 @@
+-            artist_items_conf = "top_tracks"
++            preference = self.mass.config.get_raw_core_config_value(
++                self.queues.domain, CONF_DEFAULT_ENQUEUE_SELECT_ARTIST,
++                ENQUEUE_SELECT_ARTIST_DEFAULT_VALUE,
++            )
++            artist_items_conf = "prefer_library" if preference == "prefer_library" else "top_tracks"
+@@ -926,3 +931,12 @@
 -        if (library_artist := await self._resolve_library_artist(artist)) is None:
 -            return []
--        return await self.mass.music.artists.tracks(library_artist.item_id, "library")
+-        return await self.mass.music.artists.tracks(library_artist.item_id, "library", limit=None)
 +        from music_assistant.helpers.compare import compare_artists
 +
 +        library_artist = await self._resolve_library_artist(artist)
 +        direct = (
-+            await self.mass.music.artists.tracks(library_artist.item_id, "library")
++            await self.mass.music.artists.tracks(library_artist.item_id, "library", limit=None)
 +            if library_artist else []
 +        )
 +        contained = [

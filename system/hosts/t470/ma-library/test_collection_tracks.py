@@ -51,14 +51,13 @@ class Controller:
         self.items = items
         self.contents = contents
         self.calls = 0
-        if kind == 'playlist':
-            self.tracks = self.playlist_tracks
 
     async def iter_library_items(self, provider=None):
         for item in self.items:
             yield item
 
-    async def tracks(self, item_id, provider):
+    async def tracks(self, item_id, provider, *, limit):
+        assert limit is None
         self.calls += 1
         value = self.contents[item_id]
         if isinstance(value, Exception):
@@ -66,9 +65,6 @@ class Controller:
         await asyncio.sleep(0)
         return value
 
-    async def playlist_tracks(self, item_id, provider):
-        for value in await Controller.tracks(self, item_id, provider):
-            yield value
 
 
 def collection(name, dynamic=False):

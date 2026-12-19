@@ -7,19 +7,29 @@
 
 let
   resolvConf = pkgs.writeText "music-assistant-resolv.conf" "nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions edns0\n";
-  # Pin the official 2.10.3 stable image and overlay our fork of the same commit on top of
-  # it, so the baked dependencies (music-assistant-models, aiohttp, yt-dlp, ...) are exactly
-  # the ones the fork was built and tested against.
-  musicAssistantImage = "ghcr.io/music-assistant/server@sha256:885872224fa541c0faefc936625c939ba705a00e89c180f89e877f58448ea5d5";
+  # Match the source overlays and frontend to the official stable image.
+  musicAssistantImage = "ghcr.io/music-assistant/server@sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc";
 
-  # Music Assistant 2.10.3 plus the YouTube Music Free provider, plain YouTube links, and
-  # play_media's start_index (which the custom frontend below needs).
-  musicAssistantFork = pkgs.fetchFromGitHub {
-    owner = "gusjengis";
-    repo = "mass-server";
-    rev = "a11d94edcb226fe02d3d914ee86a0bc131c44aaf";
-    hash = "sha256-vsmDJ26sfthxktA7DCaC7Qit3GtkRgK/HZA/TfrFgWQ=";
+  serverSrc = pkgs.fetchzip {
+    url = "https://codeload.github.com/music-assistant/server/tar.gz/refs/tags/2.11.1";
+    extension = "tar.gz";
+    hash = "sha256-so0c6DNJlSKA27KbiibabHTnHbnTzruoKL+/tIF4AVU=";
   };
+  providerSrc = pkgs.fetchzip {
+    url = "https://codeload.github.com/sproft/ytmusic-free-provider/tar.gz/refs/tags/v1.3.0";
+    extension = "tar.gz";
+    hash = "sha256-JlIYlA483uukYYUMVaK4HeoAIU1DdfYUnqnsaS81+dI=";
+  };
+  musicAssistantFork = pkgs.runCommand "music-assistant-2.11.1-custom" {
+    nativeBuildInputs = [ pkgs.patch ];
+  } ''
+    mkdir -p "$out/music_assistant/providers"
+    cp -r ${serverSrc}/music_assistant/{controllers,helpers,constants.py} "$out/music_assistant/"
+    cp -r ${providerSrc}/ytmusic_free "$out/music_assistant/providers/"
+    chmod -R u+w "$out"
+    patch --fuzz=0 -d "$out" -p1 < ${./ma-library/server.patch}
+    patch --fuzz=0 -d "$out/music_assistant/providers" -p1 < ${./ma-library/provider.patch}
+  '';
 
   wholeLibrary = pkgs.runCommand "ma-whole-library" {
     nativeBuildInputs = [ pkgs.patch ];
@@ -31,20 +41,20 @@ let
     patch --fuzz=0 -d "$out" -p1 < ${./ma-library/whole-library.patch}
   '';
 
-  frontendSrc = pkgs.fetchFromGitHub {
-    owner = "gusjengis";
-    repo = "frontend";
-    rev = "fe69691a00eaa450663064fe8a443ed56f31ddaa";
-    hash = "sha256-UtG+392cPj/mSDxXSI/QVo3ev0WWddSOCqaz/7X31Xw=";
+  frontendSrc = pkgs.fetchzip {
+    url = "https://codeload.github.com/music-assistant/frontend/tar.gz/refs/tags/2.17.405.post1";
+    extension = "tar.gz";
+    hash = "sha256-vEfhv288acx2O5T3oz5EXiywnS7BKn1V2bwnLT+D9j8=";
   };
 
   # The frontend the server ships is a Python package that is really just the built bundle,
   # so building the fork's bundle and mounting it over that package swaps the UI out. It is
-  # the 2.17.297 bundle the pinned image carries, plus playing a whole listing from a
+  # the 2.17.405.post1 bundle the pinned image carries, plus playing a whole listing from a
   # track's play button and preserving linked-item-first search results.
   musicAssistantFrontend = pkgs.stdenv.mkDerivation (finalAttrs: {
     pname = "music-assistant-frontend";
-    version = "2.17.297-library-context-queue";
+    version = "2.17.405.post1-library-context-queue";
+    patches = [ ./ma-library/frontend.patch ];
     src = frontendSrc;
 
     nativeBuildInputs = [
@@ -56,7 +66,7 @@ let
     pnpmDeps = pkgs.fetchPnpmDeps {
       inherit (finalAttrs) pname version src;
       fetcherVersion = 4;
-      hash = "sha256-cfrOczBGPcaENfXJkuXNrtqyzJ4Gttvz4wyEeH22A1g=";
+      hash = "sha256-QlQSywngjdtR6pDDFN+l6pu6R8ous9hyRnX69rowP1s=";
     };
 
     buildPhase = ''
@@ -71,6 +81,8 @@ let
       runHook preInstall
       mkdir -p "$out"
       cp -r music_assistant_frontend/. "$out/"
+      # Distinguish this release from the previous equal-sized Nix HTML files.
+      printf '\n<!-- music-assistant-2.11.1-custom -->\n' >> "$out/index.html"
       runHook postInstall
     '';
   });
@@ -84,7 +96,6 @@ let
     "-v ${./ma-library/collection_tracks.py}:${serverPackage}/helpers/collection_tracks.py:ro"
     "-v ${musicAssistantFork}/music_assistant/controllers/player_queues/controller.py:${serverPackage}/controllers/player_queues/controller.py:ro"
     "-v ${musicAssistantFork}/music_assistant/controllers/player_queues/queue_loader.py:${serverPackage}/controllers/player_queues/queue_loader.py:ro"
-    "-v ${musicAssistantFork}/music_assistant/helpers/uri.py:${serverPackage}/helpers/uri.py:ro"
     "-v ${musicAssistantFork}/music_assistant/providers/ytmusic_free:${serverPackage}/providers/ytmusic_free:ro"
   ];
 in
