@@ -101,7 +101,7 @@ function build(profiles) {
         type:'button',name,icon,tap_action:{action:'perform-action',perform_action:'script.'+script,data:{}},
         hold_action:{action:'none'},double_tap_action:{action:'none'}
       }))},
-    {type:'markdown',content:`{% set o = ${raw} %}{% if ${active} %}**Time override active** · Lighting time: {{ (now() + timedelta(seconds=o.get('offset',0))).strftime('%H:%M') }} · {{ ((o.get('expires',0) - as_timestamp(now())) / 60) | round(0,'ceil') | int }} min remaining.\n\nEnds {{ o.get('expires',0) | timestamp_custom('%H:%M') }}. Temperature and computer lockout still use real time.{% else %}**Normal lighting** · Following current real time.{% endif %}`}];
+    {type:'markdown',content:`{% set o = ${raw} %}{% if ${active} %}**Time override active** · Lighting time: {{ (now() + timedelta(seconds=o.get('offset',0))).strftime('%-I:%M %p') }} · {{ ((o.get('expires',0) - as_timestamp(now())) / 60) | round(0,'ceil') | int }} min remaining.\n\nEnds {{ o.get('expires',0) | timestamp_custom('%-I:%M %p') }}. Temperature and computer lockout still use real time.{% else %}**Normal lighting** · Following current real time.{% endif %}`}];
   return {scripts,automations,cards};
 }
 module.exports={build,state,expiry,target,duration,raw,active,offset,shift,timeTemplate,durationTemplate};

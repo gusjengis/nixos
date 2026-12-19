@@ -12,6 +12,7 @@ const wake = 'input_datetime.wake_time', bed = 'input_datetime.sleep_time';
 const profiles = ['switch.adaptive_lighting_day_night_cycle','switch.adaptive_lighting_lamps'];
 // label, unit, minimum, maximum, step, initial value
 const controls = {
+  morning_ramp: ['Light ramp before wake','min',0,120,5,30],
   wind_down_duration: ['Wind-down duration','min',0,480,5,60],
   sunset_lead: ['Sunset before sleep','min',0,480,5,180],
   transition: ['Light and display fade','min',5,180,5,60],
@@ -36,13 +37,21 @@ const num = key => `(states('${entity(key)}') | int)`;
 const val = key => `{{ ${num(key)} }}`;
 const sunrise = `states('${wake}')`;
 const sunset = `(today_at(states('${bed}')) - timedelta(minutes=${num('sunset_lead')})).strftime('%H:%M:%S')`;
+// Seconds on the virtual wall clock; phase selection must follow Set time too.
+const phase = `{% set w = state_attr('${wake}', 'timestamp') | float(0) %}
+{% set span = ((state_attr('${bed}', 'timestamp') | float(0))-w)%86400 - 60*${num('sunset_lead')} %}
+{% set elapsed = (now().hour*3600 + now().minute*60 + now().second + ${override.offset} - w + 60*${num('morning_ramp')})%86400 %}
+{{ elapsed < span/2 + 60*${num('morning_ramp')} }}`;
+const rampWindow = `{{ ((now().hour*3600 + now().minute*60 + now().second -
+  (state_attr('${wake}', 'timestamp') | float(0)) + 60*${num('morning_ramp')}) % 86400) < 60 }}`;
 const valid = `{% set w = state_attr('${wake}', 'timestamp') %}
 {% set b = state_attr('${bed}', 'timestamp') %}
 {% if w is number and b is number and ${lightingKeys.map(k=>`is_number(states('${entity(k)}'))`).join(' and ')} %}
 {% set span = (b-w)%86400 - 60*${num('sunset_lead')} %}
 {{ span > 120 * [${num('transition')},${num('golden')}] | max
    and 86400-span > 60*(${num('dawn')}+${num('dusk')})
-   and 86400-span > 120*${num('transition')}
+    and 86400-span > 120*${num('transition')}
+    and 86400-span > 60*(${num('transition')}+${num('morning_ramp')})
    and ${num('white_day')} >= ${num('white_night')}
    and ${num('ceiling_day')} >= ${num('ceiling_night')} }}
 {% else %}false{% endif %}`;
@@ -51,26 +60,42 @@ const payload = `{{ dict(rise=${sunrise}, sunset=${sunset}, override=${override.
 const automation = {
   id, alias:'Shared Wake Time - Adaptive Lighting', mode:'restart',
   description:'Apply the Circadian Rhythm dashboard to lighting and publish the virtual day to screens.',
-  triggers:[{trigger:'state',entity_id:[wake,bed,...lightingKeys.map(entity)]}, {trigger:'homeassistant',event:'start'},
+  triggers:[{trigger:'state',entity_id:[wake,bed,override.state,...lightingKeys.map(entity)]}, {trigger:'homeassistant',event:'start'},
+    {trigger:'template',value_template:phase},
+    {trigger:'template',value_template:phase.replace('{{ elapsed <', '{{ elapsed >=')},
     ...[{from:'unavailable'},{from:'unknown'},{to:'on'}].map(t=>({trigger:'state',entity_id:profiles,...t}))],
   conditions:[{condition:'template',value_template:valid}],
-  actions:[...profiles.map((profile,i)=>({action:'adaptive_lighting.change_switch_settings',data:{
+  actions:[{variables:{morning:phase}},...profiles.map((profile,i)=>({action:'adaptive_lighting.change_switch_settings',data:{
     entity_id:profile,use_defaults:'current',include_config_in_attributes:true,
     sunrise_time:`{{ ${override.shift(sunrise)} }}`,max_sunrise_time:`{{ ${override.shift(sunrise)} }}`,sunrise_offset:0,
     sunset_time:`{{ ${override.shift(sunset)} }}`,min_sunset_time:`{{ ${override.shift(sunset)} }}`,sunset_offset:0,
-    brightness_mode:'linear',brightness_mode_time_light:`{{ 60 * ${num('transition')} }}`,brightness_mode_time_dark:0,
-    min_color_temp:val('white_night'),max_color_temp:val('white_day'),
-    min_brightness:val(i?'lamp_level':'ceiling_night'),max_brightness:val(i?'lamp_level':'ceiling_day')
+    brightness_mode:'linear',
+    // Zero-length interpolation divides by zero in AL 1.31; use one second for disabled ramp.
+    brightness_mode_time_light:`{{ (0 if ${num('morning_ramp')} > 0 else 1) if morning else 60 * ${num('transition')} }}`,
+    brightness_mode_time_dark:`{{ 60 * ${num('morning_ramp')} if morning else 0 }}`,
+    min_color_temp:`{{ ${num('white_day')} if morning else ${num('white_night')} }}`,max_color_temp:val('white_day'),
+    min_brightness:i?`{{ 1 if morning and ${num('morning_ramp')} > 0 else ${num('lamp_level')} }}`:val('ceiling_night'),
+    max_brightness:val(i?'lamp_level':'ceiling_day')
   }})),{action:'mqtt.publish',data:{topic:'home/circadian/day',payload,retain:true,qos:1}}]
+};
+const morningAutomation = {
+  id:'1791255205612',alias:'Turn On Bedroom Lights In Morning',mode:'single',
+  description:'Start bedroom dawn ramp before shared Wake time. Keep wake-time turn-on as a fallback.',
+  triggers:[{trigger:'template',value_template:rampWindow},{trigger:'time',at:wake}],
+  conditions:[{condition:'template',value_template:valid}],
+  actions:[
+    {action:'automation.trigger',data:{entity_id:'automation.'+id,skip_condition:false}},
+    {action:'light.turn_on',target:{entity_id:'light.bedroom'},data:{}}
+  ]
 };
 
 const group = (title,icon,rows) => ({type:'entities',title,icon,show_header_toggle:false,
   entities:rows.map(k=>controls[k]?{entity:entity(k),name:controls[k][0]}:k)});
 const applied = profiles.map((p,i)=>`{% set c = state_attr('${p}', 'configuration') or {} %}
-**${i?'Lamps':'Overheads'}** · {{ states('${p}') }} · {{ c.get('sunrise_time','—') }} → {{ c.get('sunset_time','—') }}`).join('\n\n');
+**${i?'Lamps':'Overheads'}** · {{ states('${p}') }} · {{ today_at(c.sunrise_time).strftime('%-I:%M %p') if c.get('sunrise_time') else '—' }} → {{ today_at(c.sunset_time).strftime('%-I:%M %p') if c.get('sunset_time') else '—' }}`).join('\n\n');
 const sections = [
   lighting.cards,
-  [group('Daily schedule','mdi:weather-sunset',[wake,bed,'wind_down_duration','sunset_lead','transition']),
+  [group('Daily schedule','mdi:weather-sunset',[wake,bed,'morning_ramp','wind_down_duration','sunset_lead','transition']),
    {type:'markdown',content:`**Adaptive Lighting · sunrise → sunset**\n${applied}\n\n{% set ok %}${valid}{% endset %}{% if ok | trim | lower != 'true' %}**Not applied:** Check for overlapping fades or twilight, and keep overhead brightness and light temperature higher by day.{% endif %}`}],
   [group('Displays','mdi:monitor',['day_gain','night_gain','day_kelvin','night_kelvin']),
    {type:'markdown',content:'6500 K keeps native colors. Brightness adjusts software gain. Morning fade starts at wake. Evening fade ends at sunset.'}],
@@ -101,6 +126,14 @@ async function main(){
     const config=await call('lovelace/config',{url_path:dashboard});
     const view=config.views[0];
     if(!dash || !view.sections)throw Error('Expected Climate sections view');
+    const resources=await call('lovelace/resources');
+    for(const file of ['circadian-light-card.js','daily-target-card.js']){
+      const resourceUrl='/local/'+file+'?v='+require('crypto').createHash('sha256')
+        .update(require('fs').readFileSync(__dirname+'/'+file)).digest('hex').slice(0,12);
+      const resource=resources.find(r=>r.url.split('?')[0]==='/local/'+file);
+      await call(resource?'lovelace/resources/update':'lovelace/resources/create',
+        {...(resource?{resource_id:resource.id}:{}),url:resourceUrl,res_type:'module'});
+    }
     const existing=await call('input_number/list');
     for(const k of keys){
       if(existing.some(h=>'input_number.'+h.id===entity(k))) continue;
@@ -132,14 +165,26 @@ async function main(){
     for(const k of keys)console.log(k,(await api('states/'+entity(k))).state);
     const configPath='config/automation/config/'+id;
     await api(configPath,automation);
+    await api('config/automation/config/'+morningAutomation.id,morningAutomation);
     // The editor endpoint schedules an asynchronous reload of this automation.
     await new Promise(resolve=>setTimeout(resolve,1500));
     await api('services/automation/trigger',{entity_id:'automation.'+id,skip_condition:false});
     const titles=sections.map(s=>s.cards[0].title);
-    const thermal=view.sections.filter(s=>!s.cards?.some(c=>titles.includes(c.title)&&c.entities?.some(e=>e.entity?.startsWith('input_number.circadian_'))));
-    view.sections=[...sections,...thermal];
+    const ownedStack=c=>c.type==='vertical-stack' && c.title==='Daily rhythms';
+    const allCards=cards=>(cards||[]).flatMap(c=>[c,...allCards(c.cards)]);
+    const temperature=allCards(view.sections.flatMap(s=>s.cards||[])).filter(c=>c.type==='custom:daily-target-card');
+    const thermal=view.sections
+      .filter(s=>!s.cards?.some(c=>titles.includes(c.title)&&c.entities?.some(e=>e.entity?.startsWith('input_number.circadian_'))))
+      .map(s=>({...s,cards:s.cards?.filter(c=>c.type!=='custom:daily-target-card'&&!ownedStack(c))}))
+      .filter(s=>s.cards?.length);
+    const rhythms={type:'grid',column_span:2,cards:[{type:'vertical-stack',title:'Daily rhythms',
+      grid_options:{columns:'full',rows:'auto'},cards:[
+        ...temperature,
+        ...['overheads','lamps'].map(profile=>({type:'custom:circadian-light-card',profile,title:profile==='lamps'?'Lamps':'Overheads'}))
+      ]}]};
+    view.sections=[rhythms,...sections,...thermal];
     view.title='Circadian Rhythm';
-    for(const [i,label] of [[1,'Climate controls'],[2,'Room temperatures']]){
+    for(const [i,label] of [[0,'Climate controls'],[1,'Room temperatures']]){
       const heading=thermal[i]?.cards?.[0];
       if(heading?.heading==='New section')heading.heading=label;
     }
@@ -149,4 +194,4 @@ async function main(){
   } finally {socket.close()}
 }
 if(require.main===module)main().catch(e=>{console.error(e.message);process.exitCode=1});
-module.exports={automation,lighting,payload,valid};
+module.exports={automation,morningAutomation,lighting,payload,valid,phase,rampWindow};

@@ -42,10 +42,16 @@ From the fleet repository:
 
 ```sh
 ssh T470 'mkdir -p /tmp/opencode/circadian-time'
-scp system/hosts/t470/circadian{,-override}.js T470:/tmp/opencode/circadian-time/
+scp system/hosts/t470/circadian{,-override,-light-card}.js T470:/tmp/opencode/circadian-time/
+scp system/hosts/t470/daily-target-card.js T470:/tmp/opencode/circadian-time/
 ssh T470 'sudo podman cp /tmp/opencode/circadian-time zone-configurator:/tmp/'
+ssh T470 'sudo podman cp /tmp/opencode/circadian-time/circadian-light-card.js homeassistant:/config/www/circadian-light-card.js'
+ssh T470 'sudo podman cp /tmp/opencode/circadian-time/daily-target-card.js homeassistant:/config/www/daily-target-card.js'
 ssh T470 'sudo podman exec -e NODE_PATH=/app/node_modules zone-configurator node /tmp/circadian-time/circadian.js'
 ```
+
+The installer registers content-hashed Lovelace resources for both preview cards.
+No HA restart or Nix rebuild needed.
 
 Copy the changed screen consumer to each fleet repository and restart its existing
 user `circadian.service`; no Nix rebuild is required. Preserve any remote edits
@@ -69,3 +75,60 @@ dashboard sections, scripts, and automations.
 Deployment backup: `/config/backups/before-set-time-20261217T045958Z.tar.gz` on HA.
 Restore individual affected configuration only; do not overwrite unrelated newer
 changes with the entire backup.
+
+## Morning dawn ramp and aligned daily previews
+
+`input_number.circadian_morning_ramp` controls minutes before wake (default 30,
+range 0–120). At 07:30 wake and 30 minutes, bedroom lights turn on at 07:00 and
+reach daytime brightness at 07:30. The original wake-time turn-on remains as a
+fallback. Blinds, motion rules, shared wake/sleep helpers, display morning fade,
+and temperature controls are unchanged.
+
+The existing two Adaptive Lighting profiles use morning settings from ramp start
+until the midpoint between virtual wake and sunset:
+
+- Overheads: night minimum → daytime maximum before wake.
+- Lamps: 1% → configured lamp level before wake.
+- Both: configured day white point throughout morning (5500 K by default).
+
+At virtual midday, both profiles return to their original evening settings:
+overheads fade during the hour before sunset, lamps hold their configured level,
+and colour follows Adaptive Lighting's solar curve toward evening white. The
+midday change is continuous because both profiles are already at day levels.
+These settings affect all managed lights when on; only bedroom lights are
+automatically switched on for dawn. Lamps already on at ramp start reset from
+their normal fixed level to 1%; lights off before dawn do not flash at that level.
+
+Phase selection follows advancing virtual time, including Set time commands,
+startup and expiry/restore. Autonomous template triggers reevaluate each minute.
+Physical bedroom turn-on follows real wake time, never virtual time. AL 1.31's
+zero-duration interpolation divides by zero, so disabled ramp uses a one-second
+post-wake brightness edge instead.
+
+`circadian-light-card.js` renders a single 24-hour strip per profile. White point
+sets hue and brightness scales RGB; this is an illustrative preview, not measured
+lux or a calibrated display simulation. Hover/touch shows exact schedule values.
+It previews the regular real-time schedule, not override time, occupancy or
+history. Changes to dashboard tuning update it immediately.
+
+The installer stacks existing daily temperature target, overhead and lamp cards
+in one two-column-wide section. All share matching midnight-to-midnight plot
+insets and tick positions, including mobile layout. Other thermal controls remain.
+All preview ticks, tooltips, schedule labels and lighting status text use
+12-hour AM/PM time. Internal entity values and automation protocols remain 24-hour.
+HA's user language preferences have `time_format: "12"` for schedule input controls.
+
+Additional verification:
+
+- `test_circadian_ramp.cjs`: graph model assertions and isolated-test fixtures.
+- `test_circadian_ramp.py`: 21,276 comparisons of actual HA-rendered Jinja settings
+  and installed AL output against graph samples, including exact boundaries,
+  zero ramp, midnight-crossing schedules and shifted virtual clocks.
+- `test_circadian_ramp_live.cjs`: **changes virtual lighting**, checks seven
+  before/during/after-ramp and evening times, autonomous virtual-midday switch,
+  restore, unchanged wake/sleep, and no off lights switched on.
+- Headless Chromium: both previews, desktop/mobile, hover readout, no overflow or
+  runtime exceptions; three cards and all time ticks align within one CSS pixel.
+
+Pre-deployment backup on HA:
+`/config/backups/before-morning-ramp-20261219T223042Z.tar.gz`.
