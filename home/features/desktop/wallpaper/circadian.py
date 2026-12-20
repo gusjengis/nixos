@@ -57,7 +57,8 @@ def target(now, rise, span, data):
         phase = 'twilight'
     else:
         phase = 'night'
-    daylight = max(0, min(1, min(age,left)/(data['transition']*60)))
+    # Screens use day settings from wake; only evening fades toward night settings.
+    daylight = max(0, min(1, left/(data['transition']*60)))
     def blend(key):
         return round((1-daylight)*data['night_'+key] + daylight*data['day_'+key])
     return phase, blend('kelvin'), blend('gain')
