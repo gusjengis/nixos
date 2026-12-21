@@ -14,20 +14,27 @@ let
   # the compositor or screen sharing and file pickers misbehave.
   hyprlandPackages = pkgs.fleetHyprlandPackages;
   hyprland = hyprlandPackages.hyprland;
-  glassPackage = pkgs.fleetBuilds.select "hyprglass" (pkgs.buildCache.make (pkgs.callPackage ./glass/package.nix { inherit hyprland; }));
-  bordersPackage = pkgs.fleetBuilds.select "borders" (pkgs.buildCache.cmake (pkgs.callPackage ./borders.nix { inherit hyprland; }));
+  glassPackage = pkgs.fleetBuilds.select "hyprglass" (
+    pkgs.buildCache.make (pkgs.callPackage ./glass/package.nix { inherit hyprland; })
+  );
+  bordersPackage = pkgs.fleetBuilds.select "borders" (
+    pkgs.buildCache.cmake (pkgs.callPackage ./borders.nix { inherit hyprland; })
+  );
 
   homeRoot = "${repoRoot}/home";
   configDir = "${homeRoot}/features/desktop/hyprland/config";
   hostDir = "${homeRoot}/hosts/${config.host.name}";
   hostFeatures = pkgs.writeText "hyprland-host-features.lua" ''
     return {
+      appliance = ${lib.boolToString config.hyprland.appliance.enable},
       contexts = ${lib.boolToString config.desktopContexts.enable},
       personal = ${lib.boolToString config.personalDesktop.enable},
       haAssist = ${lib.boolToString config.assistSatellite.enable},
       development = ${lib.boolToString config.dev.enable},
       remoteLauncher = ${lib.boolToString config.desktopLauncher.remoteOnly},
-      rdp_keymap = ${if config.host.name == "agc-conference" then ''"${hostDir}/rdp-keymap.xkb"'' else "nil"},
+      rdp_keymap = ${
+        if config.host.name == "agc-conference" then ''"${hostDir}/rdp-keymap.xkb"'' else "nil"
+      },
     }
   '';
 
@@ -75,101 +82,100 @@ let
 in
 {
   imports = [ ../wallpaper/circadian.nix ];
-  config = lib.mkIf config.desktopEnv.enable {
-    home.packages = [
-      hyprland
-      glassPackage
-      bordersPackage
-      sessionEnvSync
-    ]
-    ++ lib.optional config.personalDesktop.enable mailspringAfterTray
-    ++ (with pkgs; [
-      hypridle
-      # Started by autostart.lua. It used to come only from the untracked
-      # local.nix, so it was missing on every host but the desktop.
-      hyprsunset
-      libnotify
-      hyprpaper
-      font-awesome
-      nerd-fonts.iosevka
-      nerd-fonts.symbols-only
-    ])
-    # No aarch64 build.
-    ++ lib.optionals (pkgs.stdenv.hostPlatform.isx86_64 && config.personalDesktop.enable) [
-      pkgs.vial
-    ];
+  options.hyprland.appliance.enable = lib.mkEnableOption "the minimal Hyprland appliance profile";
 
-    # Only the tray runs in the desktop session; tailscaled stays system-managed.
-    systemd.user.services.tailscale-tray = {
-      Unit.Description = "Tailscale system tray";
-      Service = {
-        ExecStart = "${pkgs.tailscale}/bin/tailscale systray --theme=dark:nobg";
-        Restart = "on-failure";
-        RestartSec = 3;
+  config = lib.mkMerge [
+    (lib.mkIf (config.desktopEnv.enable || config.hyprland.appliance.enable) {
+      xdg.configFile."hypr" = {
+        source = config.lib.file.mkOutOfStoreSymlink configDir;
+        force = true;
       };
-    };
 
-    # Portals are declared here rather than dropped into home.packages so that
-    # exactly one hyprland.portal exists and it is the one built from the same
-    # commit as the compositor. A portal from a different Hyprland version
-    # breaks screen sharing and the file picker.
-    #
-    # NixOS used to supply this through programs.hyprland, which also pulled in
-    # a second, unused Hyprland from nixpkgs. That module has been removed on
-    # the system side; see system/modules/desktop_env/hyprland.nix.
-    xdg.portal = {
-      enable = true;
-      # Home Manager sets NIX_XDG_DESKTOP_PORTAL_DIR to its generated portal
-      # directory, which does not include system portal definitions. Include
-      # GTK here too so the fallback named by hyprland-portals.conf is visible.
-      extraPortals = [
-        hyprlandPackages.xdg-desktop-portal-hyprland
-        pkgs.xdg-desktop-portal-gtk
+      home.activation.hyprMigrateToSymlink = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
+        hyprTarget="$HOME/.config/hypr"
+        if [[ -e "$hyprTarget" && ! -L "$hyprTarget" ]]; then
+          rm -rf "$hyprTarget"
+        fi
+      '';
+
+      home.activation.hyprlandHostConfig = lib.hm.dag.entryBefore [ "checkLinkTargets" ] (
+        ''
+          ln -sfn "${platformVariables}" "${configDir}/platform-variables.lua"
+          ln -sfn "${hostFeatures}" "${configDir}/host-features.lua"
+        ''
+        + (
+          if hasMonitors then
+            ''
+              ln -sfn "${hostDir}/monitors.lua" "${configDir}/monitors.lua"
+            ''
+          else
+            ''
+              rm -f "${configDir}/monitors.lua"
+            ''
+        )
+      );
+    })
+    (lib.mkIf config.desktopEnv.enable {
+      home.packages = [
+        hyprland
+        glassPackage
+        bordersPackage
+        sessionEnvSync
+      ]
+      ++ lib.optional config.personalDesktop.enable mailspringAfterTray
+      ++ (with pkgs; [
+        hypridle
+        # Started by autostart.lua. It used to come only from the untracked
+        # local.nix, so it was missing on every host but the desktop.
+        hyprsunset
+        libnotify
+        hyprpaper
+        font-awesome
+        nerd-fonts.iosevka
+        nerd-fonts.symbols-only
+      ])
+      # No aarch64 build.
+      ++ lib.optionals (pkgs.stdenv.hostPlatform.isx86_64 && config.personalDesktop.enable) [
+        pkgs.vial
       ];
-      # Ships hyprland-portals.conf, which says which backend answers which
-      # interface under Hyprland.
-      configPackages = [ hyprland ];
-    };
 
-    # The whole directory is linked back into this repository, so new Hypr
-    # config files need no Nix change and host-local files (monitors.lua) never
-    # reach the store.
-    xdg.configFile."hypr" = {
-      source = config.lib.file.mkOutOfStoreSymlink configDir;
-      force = true;
-    };
+      # Only the tray runs in the desktop session; tailscaled stays system-managed.
+      systemd.user.services.tailscale-tray = {
+        Unit.Description = "Tailscale system tray";
+        Service = {
+          ExecStart = "${pkgs.tailscale}/bin/tailscale systray --theme=dark:nobg";
+          Restart = "on-failure";
+          RestartSec = 3;
+        };
+      };
 
-    # Compiled compositor plugin is immutable and rebuilt with matching headers.
-    xdg.dataFile."hyprglass/libhyprglass.so".source = "${glassPackage}/lib/libhyprglass.so";
-    xdg.dataFile."hypr-borders/borders-plus-plus.so".source =
-      "${bordersPackage}/lib/libborders-plus-plus.so";
+      # Portals are declared here rather than dropped into home.packages so that
+      # exactly one hyprland.portal exists and it is the one built from the same
+      # commit as the compositor. A portal from a different Hyprland version
+      # breaks screen sharing and the file picker.
+      #
+      # NixOS used to supply this through programs.hyprland, which also pulled in
+      # a second, unused Hyprland from nixpkgs. That module has been removed on
+      # the system side; see system/modules/desktop_env/hyprland.nix.
+      xdg.portal = {
+        enable = true;
+        # Home Manager sets NIX_XDG_DESKTOP_PORTAL_DIR to its generated portal
+        # directory, which does not include system portal definitions. Include
+        # GTK here too so the fallback named by hyprland-portals.conf is visible.
+        extraPortals = [
+          hyprlandPackages.xdg-desktop-portal-hyprland
+          pkgs.xdg-desktop-portal-gtk
+        ];
+        # Ships hyprland-portals.conf, which says which backend answers which
+        # interface under Hyprland.
+        configPackages = [ hyprland ];
+      };
 
-    # Home Manager's `force` cannot replace a pre-existing *directory* with a
-    # symlink (its `ln -Tsf` gives up on non-empty directories). Until the
-    # managed symlink exists, clear any real directory left at the target so
-    # linkGeneration can install the repo-backed symlink on every host.
-    home.activation.hyprMigrateToSymlink = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-      hyprTarget="$HOME/.config/hypr"
-      if [[ -e "$hyprTarget" && ! -L "$hyprTarget" ]]; then
-        rm -rf "$hyprTarget"
-      fi
-    '';
+      # Compiled compositor plugin is immutable and rebuilt with matching headers.
+      xdg.dataFile."hyprglass/libhyprglass.so".source = "${glassPackage}/lib/libhyprglass.so";
+      xdg.dataFile."hypr-borders/borders-plus-plus.so".source =
+        "${bordersPackage}/lib/libborders-plus-plus.so";
 
-    home.activation.hyprlandHostConfig = lib.hm.dag.entryBefore [ "checkLinkTargets" ] (
-      ''
-        ln -sfn "${platformVariables}" "${configDir}/platform-variables.lua"
-        ln -sfn "${hostFeatures}" "${configDir}/host-features.lua"
-      ''
-      + (
-        if hasMonitors then
-          ''
-            ln -sfn "${hostDir}/monitors.lua" "${configDir}/monitors.lua"
-          ''
-        else
-          ''
-            rm -f "${configDir}/monitors.lua"
-          ''
-      )
-    );
-  };
+    })
+  ];
 }

@@ -9,6 +9,7 @@ in
   imports = [ ./blackout.nix ];
   laptop.enable = false;
   desktopEnv.enable = false;
+  hyprland.appliance.enable = true;
   desktopContexts.enable = false;
   personalDesktop.enable = false;
   dev.enable = false;
@@ -32,7 +33,6 @@ in
   } ''
     qsb --qt6 -o "$out" ${./quickshell/clock.frag}
   '';
-  xdg.configFile."hypr".source = config.lib.file.mkOutOfStoreSymlink "${display}/hypr";
   xdg.configFile."quickshell".source = config.lib.file.mkOutOfStoreSymlink "${display}/quickshell";
 
   programs.bash.initExtra = lib.mkBefore ''

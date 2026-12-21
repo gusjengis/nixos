@@ -2,6 +2,12 @@ local features = require("desktop-features")
 
 hl.on("hyprland.start", function()
 	hl.exec_cmd("finish-boot-splash")
+	if features.appliance then
+		hl.exec_cmd("session-env-sync")
+		hl.exec_cmd("hyprpaper")
+		hl.exec_cmd("qs -d -n")
+		return
+	end
 	hl.exec_cmd("xset r rate 190 50")
 	hl.exec_cmd("hyprctl setcursor $cursor_theme $cursor_size")
 	-- Refreshes the systemd/D-Bus copies of WAYLAND_DISPLAY and friends before

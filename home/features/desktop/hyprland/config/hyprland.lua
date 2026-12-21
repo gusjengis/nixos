@@ -1,9 +1,11 @@
-local vars = require("platform-variables")
 local features = require("desktop-features")
-require("appearance")
+if not features.appliance then
+	require("platform-variables")
+	require("appearance")
+	require("workspaces")
+	require("keybinds")
+end
 require("autostart")
-require("workspaces")
-require("keybinds")
 
 local file_present, monitors = pcall(require, "monitors")
 if not file_present then
@@ -17,7 +19,7 @@ end
 
 hl.config({
 	cursor = {
-		inactive_timeout = 3,
+		inactive_timeout = features.appliance and 2 or 3,
 	},
 
 	misc = {
@@ -29,6 +31,11 @@ hl.config({
 		initial_workspace_tracking = 0,
 	},
 })
+
+if features.appliance then
+	require("appliance")
+	return
+end
 
 hl.config({
 	input = {
