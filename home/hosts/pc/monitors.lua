@@ -32,3 +32,12 @@ hl.window_rule({
 	move = "3119 56",
 	pin = true,
 })
+
+-- Keep every normal notification/popup below the OLED protection surface.
+hl.layer_rule({
+	name = "office-blackout",
+	match = { namespace = "^office-blackout$" },
+	no_anim = true,
+	order = 10000,
+	no_workspace_blur = true,
+})

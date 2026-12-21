@@ -1,6 +1,8 @@
 # Main desktop.
 { pkgs, ... }:
 {
+  imports = [ ./office-display ];
+
   assistSatellite = {
     enable = true;
     name = "PC Voice Assistant";

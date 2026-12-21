@@ -12,7 +12,7 @@ hl.on("hyprland.start", function()
 	end
 	hl.exec_cmd(services)
 	hl.exec_cmd("if systemctl --user cat circadian.service >/dev/null 2>&1; then session-env-sync circadian.service; else hyprsunset; fi")
-	hl.exec_cmd("hypridle")
+	hl.exec_cmd("if command -v office-display >/dev/null 2>&1; then session-env-sync office-display.service office-hypridle.service; else hypridle; fi")
 	hl.exec_cmd("hyprpaper")
 
 	-- NOT REPRODUCIBLE: hyprlogd and timeline-hyprfocusd-snitch are installed by
