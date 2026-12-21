@@ -14,14 +14,18 @@ manager and hardware access survive logout and start at boot. Newly added group
 membership requires a fresh user manager (normally a reboot); restarting only
 PipeWire does not update the manager's inherited groups.
 
-PC pins voice and Sendspin output to the physical MONOLITH sink through
-`assistSatellite.speaker`, bypassing desktop EasyEffects. Voice streams use
+PC pins voice output to the physical MONOLITH sink through
+`assistSatellite.speaker`, bypassing EasyEffects. Voice streams use
 `application.id=org.home-assistant.voice` and `node.name=home-assistant-voice`;
 Sendspin's native PipeWire/ALSA stream uses `org.sendspin.cli` and
-`sendspin-speaker`. Home Manager merges these exclusions into EasyEffects'
-writable settings and tells it not to replace exclusions when loading presets.
-Existing EQ/plugin settings are retained for desktop apps. After initially adding
-exclusions, reload EasyEffects so its already-running process adopts them.
+`sendspin-speaker`. Home Manager excludes only voice from EasyEffects and removes
+the former Sendspin exclusions, retaining unrelated exclusions and EQ settings.
+Music passes through the existing effects preset while EasyEffects is running.
+The PC's EasyEffects user service belongs to `voice.slice`, not the frozen
+desktop scope. It starts/stops with the graphical session; Sendspin retains its
+explicit physical target as the fallback when effects stop at logout.
+Preset loading cannot replace the voice exclusions. Reload EasyEffects after
+initially updating exclusions so its running process adopts them.
 
 Sendspin keeps the same pairing/settings directory, Music Assistant player,
 MPRIS identity and desktop controls. `--hardware-volume false` separates music

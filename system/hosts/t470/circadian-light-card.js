@@ -31,8 +31,8 @@
         brightness = floor + (peak - floor) * clamp((span - day) / fade);
       }
       const position = day < span ? 1 - ((day - span / 2) / (span / 2)) ** 2 : 0;
-      const kelvin = morning ? p.white_day :
-        5 * Math.round((p.white_night + (p.white_day - p.white_night) * position) / 5);
+      const whiteFloor = morning ? Math.min(4000, p.white_day) : p.white_night;
+      const kelvin = 5 * Math.round((whiteFloor + (p.white_day - whiteFloor) * position) / 5);
       return {seconds, brightness, kelvin};
     };
     return {sample, rampStart: mod(p.wake - ramp), wake: p.wake,
@@ -109,6 +109,8 @@
         svg{width:100%;height:auto;display:block;touch-action:pan-y}
         text{fill:var(--secondary-text-color);font:12px sans-serif}
         .plot{stroke:var(--divider-color)}
+        .schedule-marker line{stroke:currentColor;stroke-width:1.5;stroke-dasharray:4 3}
+        .schedule-marker text{fill:currentColor;font-size:11px;font-weight:600}
       </style><ha-card><h2></h2><div class="chart"></div><output>Move along strip for time, brightness and white point</output>
       <p>24-hour schedule when on · colour + brightness illustrated · not override/history</p></ha-card>`;
       root.querySelector('h2').textContent = this.config.title || (this.config.profile === 'lamps' ? 'Lamps' : 'Overheads');
@@ -126,11 +128,19 @@
       const x = s => left + s / 86400 * (right - left);
       const stops = points.map(v => `<stop offset="${v.seconds / 864}%" stop-color="${whiteRGB(v.kelvin,v.brightness)}"/>`).join('');
       const hours = width < 450 ? [0,6,12,18,24] : [0,3,6,9,12,15,18,21,24];
-      const ticks = hours.map(h => `<text x="${x(h*3600)}" y="120" text-anchor="${h===0?'start':h===24?'end':'middle'}">${clock(h*3600)}</text>`).join('');
+      const ticks = hours.map(h => `<text class="time-tick" x="${x(h*3600)}" y="120" text-anchor="${h===0?'start':h===24?'end':'middle'}">${clock(h*3600).replace(':00','')}</text>`).join('');
+      const markers = [['Wake',p.wake,'#f4c76b'],['Sleep',p.sleep,'#8faaff']].map(([label,time,color])=>{
+        const end = time > 0.8 * 86400;
+        return `<g class="schedule-marker" data-marker="${label.toLowerCase()}" style="color:${color}">
+          <title>${label}: ${clock(time)}</title>
+          <line x1="${x(time)}" x2="${x(time)}" y1="18" y2="98"/>
+          <text x="${x(time)+(end?-4:4)}" y="12" text-anchor="${end?'end':'start'}">${label}</text>
+        </g>`;
+      }).join('');
       root.querySelector('.chart').innerHTML = `<svg viewBox="0 0 ${width} 132" role="img" aria-label="24-hour strip showing scheduled light colour and brightness">
         <defs><linearGradient id="white" gradientUnits="userSpaceOnUse" x1="${left}" x2="${right}">${stops}</linearGradient></defs>
         <rect class="plot" x="${left}" y="18" width="${right-left}" height="80" rx="6" fill="url(#white)"/>
-        ${ticks}
+        ${ticks}${markers}
       </svg>`;
     }
   }

@@ -1,7 +1,7 @@
 // Emits fixtures for the isolated HA/installed-AL comparison; no live state changes.
 const assert = require('node:assert/strict');
 const {model, whiteRGB, parameters, clock} = require('./circadian-light-card');
-const {automation, valid, phase, rampWindow, morningAutomation} = require('./circadian');
+const {automation, valid, phase, rampWindow, morningAutomation, payload} = require('./circadian');
 const base = {wake:27000,sleep:82800,morning_ramp:30,sunset_lead:180,transition:60,
   golden:60,dawn:30,dusk:60,lamp_level:65,ceiling_day:100,ceiling_night:1,white_day:5500,white_night:2000};
 const fixtures = [];
@@ -15,11 +15,26 @@ for (const wake of [27000, 600, 72000]) {
         for (const d of [-1,0,1]) times.add(((t+d)%86400+86400)%86400);
       fixtures.push({p, lamps, samples:[...times].map(curve.sample)});
       assert.equal(curve.sample(wake + 1).brightness, lamps ? 65 : 100);
-      assert.equal(curve.sample(wake).kelvin, 5500);
+      assert.equal(curve.sample(wake).kelvin, 4000);
+      assert.equal(curve.sample(curve.rampStart).kelvin, 4000);
+      assert.equal(curve.sample(curve.noon).kelvin, 5500);
+      assert.equal(curve.sample(wake + (curve.noon - wake + 86400) % 86400 / 2).kelvin, 5125);
       if (ramp) assert.equal(curve.sample(curve.rampStart).brightness, 1);
     }
   }
 }
+for (const white_day of [3500, 4000, 6500]) {
+  const p = {...base, white_day};
+  for (const lamps of [false, true]) {
+    const curve = model(p, lamps);
+    fixtures.push({p, lamps, samples:[curve.rampStart, p.wake, p.wake+3600, curve.noon, curve.sunset].map(curve.sample)});
+    assert.equal(curve.sample(p.wake).kelvin, Math.min(4000, white_day));
+    assert.equal(curve.sample(curve.noon).kelvin, white_day);
+  }
+}
+// Light warmth never enters the screen payload; screen morning settings stay unchanged.
+assert(!payload.includes('4000'));
+assert(!payload.includes('white_day'));
 assert.throws(() => model({...base, sleep:base.wake}), /Schedule not applied/);
 assert.throws(() => model({...base, white_day:1000}), /Schedule not applied/);
 assert.throws(() => model(parameters({})), /Schedule unavailable/);

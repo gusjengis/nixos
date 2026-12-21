@@ -29,6 +29,27 @@ class CircadianTimeTest(unittest.TestCase):
         self.assertEqual(lighting_seconds(self.now+timedelta(minutes=15), self.data), 22*3600+900)
         self.assertEqual(target(lighting_seconds(self.now, self.data), *parse(json.dumps(self.data))), ('day', 6500, 100))
 
+    def test_screens_day_settings_immediately_at_wake(self):
+        for rise in ('07:45:00', '22:00:00'):
+            data = {**self.data, 'rise': rise,
+                    'sunset': '20:15:00' if rise == '07:45:00' else '10:30:00'}
+            start, span, parsed = parse(json.dumps(data))
+            for delta in (0, 1, 1800, 3600):
+                with self.subTest(rise=rise, delta=delta):
+                    self.assertEqual(target((start+delta) % 86400, start, span, parsed)[1:],
+                                     (6500, 100))
+            self.assertEqual(target((start-1) % 86400, start, span, parsed)[1:], (4500, 70))
+            self.assertEqual(target((start+span-1800) % 86400, start, span, parsed)[1:], (5500, 85))
+            self.assertEqual(target((start+span) % 86400, start, span, parsed)[1:], (4500, 70))
+
+    def test_screen_evening_and_night_curve_unchanged(self):
+        start, span, data = parse(json.dumps(self.data))
+        for age in range(data['transition']*60, 86400):
+            daylight = max(0, min(1, min(age, span-age)/(data['transition']*60)))
+            expected = tuple(round((1-daylight)*data['night_'+key] + daylight*data['day_'+key])
+                             for key in ('kelvin', 'gain'))
+            self.assertEqual(target((start+age) % 86400, start, span, data)[1:], expected)
+
     def test_midnight_wrap_and_restore(self):
         self.data['override'] = dict(offset=3*3600, expires=self.now.timestamp()+900)
         self.assertEqual(lighting_seconds(self.now, self.data), 3600)

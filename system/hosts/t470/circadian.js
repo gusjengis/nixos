@@ -73,7 +73,8 @@ const automation = {
     // Zero-length interpolation divides by zero in AL 1.31; use one second for disabled ramp.
     brightness_mode_time_light:`{{ (0 if ${num('morning_ramp')} > 0 else 1) if morning else 60 * ${num('transition')} }}`,
     brightness_mode_time_dark:`{{ 60 * ${num('morning_ramp')} if morning else 0 }}`,
-    min_color_temp:`{{ ${num('white_day')} if morning else ${num('white_night')} }}`,max_color_temp:val('white_day'),
+    // Warm wake, then AL's solar curve reaches day white at virtual midday.
+    min_color_temp:`{{ [4000, ${num('white_day')}] | min if morning else ${num('white_night')} }}`,max_color_temp:val('white_day'),
     min_brightness:i?`{{ 1 if morning and ${num('morning_ramp')} > 0 else ${num('lamp_level')} }}`:val('ceiling_night'),
     max_brightness:val(i?'lamp_level':'ceiling_day')
   }})),{action:'mqtt.publish',data:{topic:'home/circadian/day',payload,retain:true,qos:1}}]
@@ -170,14 +171,20 @@ async function main(){
     await new Promise(resolve=>setTimeout(resolve,1500));
     await api('services/automation/trigger',{entity_id:'automation.'+id,skip_condition:false});
     const titles=sections.map(s=>s.cards[0].title);
-    const ownedStack=c=>c.type==='vertical-stack' && c.title==='Daily rhythms';
+    const previewTypes=['custom:daily-target-card','custom:circadian-light-card'];
+    // Match contents, not editable title: HA's editor may remove a stack's title.
+    const ownedStack=c=>c.type==='vertical-stack' && c.cards?.length &&
+      c.cards.every(card=>previewTypes.includes(card.type));
     const allCards=cards=>(cards||[]).flatMap(c=>[c,...allCards(c.cards)]);
-    const temperature=allCards(view.sections.flatMap(s=>s.cards||[])).filter(c=>c.type==='custom:daily-target-card');
+    const currentCards=allCards(view.sections.flatMap(s=>s.cards||[]));
+    const previousStack=currentCards.filter(ownedStack).at(-1);
+    const temperature=[...new Map(currentCards.filter(c=>c.type==='custom:daily-target-card')
+      .map(c=>[c.entity||'climate.shared_ac',c])).values()];
     const thermal=view.sections
       .filter(s=>!s.cards?.some(c=>titles.includes(c.title)&&c.entities?.some(e=>e.entity?.startsWith('input_number.circadian_'))))
       .map(s=>({...s,cards:s.cards?.filter(c=>c.type!=='custom:daily-target-card'&&!ownedStack(c))}))
       .filter(s=>s.cards?.length);
-    const rhythms={type:'grid',column_span:2,cards:[{type:'vertical-stack',title:'Daily rhythms',
+    const rhythms={type:'grid',column_span:2,cards:[{...(previousStack||{type:'vertical-stack',title:'Daily rhythms'}),
       grid_options:{columns:'full',rows:'auto'},cards:[
         ...temperature,
         ...['overheads','lamps'].map(profile=>({type:'custom:circadian-light-card',profile,title:profile==='lamps'?'Lamps':'Overheads'}))

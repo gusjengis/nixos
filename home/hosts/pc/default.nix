@@ -18,6 +18,23 @@
   windowsVm.enable = true;
   mediaEditing.enable = true;
 
+  # Keep audio processing outside the desktop scope frozen by the night policy.
+  # Stop effects on logout; Sendspin's physical target remains its fallback.
+  systemd.user.services.easyeffects = {
+    Unit = {
+      Description = "EasyEffects music processing";
+      After = [ "graphical-session.target" "pipewire.service" ];
+      PartOf = [ "graphical-session.target" ];
+    };
+    Service = {
+      ExecStart = "${pkgs.easyeffects}/bin/easyeffects --service-mode";
+      Slice = "voice.slice";
+      Restart = "on-failure";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "graphical-session.target" ];
+  };
+
   home.packages = [
     pkgs.easyeffects
     pkgs.arduino

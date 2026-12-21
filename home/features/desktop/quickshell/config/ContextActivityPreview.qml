@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import Quickshell.Io
 import "theme"
 
 Rectangle {
@@ -12,39 +11,35 @@ Rectangle {
     property bool editable: false
     signal editRequested()
     property bool active: true
-    property string listing: ""
-    property string requestDirectory: ""
+    property string contextId: ""
+    readonly property string listing: {
+        if (!contextId) return "Select a saved context to preview chats and tasks.";
+        const recent = chats.chats.map(chat => "• " + chat.title).join("\n\n");
+        const activeCards = notebook.cards.filter(card => card.status === "In-Progress");
+        const queued = notebook.cards.filter(card => card.status === "Todo");
+        let text = "RECENT CHATS" + (chats.total ? "  (" + chats.total + ")" : "") + "\n\n";
+        text += recent || (chats.error ? "Chats unavailable." : chats.loaded ? "No chats yet." : "Loading chats…");
+        if (chats.total > chats.chats.length) text += "\n\nShowing latest " + chats.chats.length + ".";
+        if (chats.error) text += "\n\n" + chats.error;
+        text += "\n\nKANBAN  ·  " + activeCards.length + " in progress / " + queued.length + " todo\n";
+        if (activeCards.length) text += "\nIn progress\n" + activeCards.map(card => "• " + card.title).join("\n");
+        if (queued.length) text += "\n\nTodo\n" + queued.map(card => "• " + card.title).join("\n");
+        if (notebook.error) text += "\n\nNotebook unavailable: " + notebook.error;
+        else if (!notebook.loaded) text += "\n\nLoading tasks…";
+        else if (!notebook.cards.length) text += "\nNo work queued.";
+        return text;
+    }
 
     color: "#212630"
     border.color: "#393f4c"
 
-    function refresh() {
-        listing = active && directory ? "Loading…" : "Select a context to preview its working directory.";
-        delay.restart();
+    ContextChatsModel {
+        id: chats
+        contextId: root.active ? root.contextId : ""
     }
-    onDirectoryChanged: refresh()
-    onActiveChanged: refresh()
-
-    // Debounce navigation; a completed request can only publish for its own path.
-    Timer {
-        id: delay
-        interval: 120
-        onTriggered: {
-            if (!root.active || !root.directory || process.running) return;
-            root.requestDirectory = root.directory;
-            process.command = ["ls", "-al", "--color=never", "--", root.requestDirectory];
-            process.running = true;
-        }
-    }
-    Process {
-        id: process
-        stdout: StdioCollector { id: output }
-        stderr: StdioCollector { id: errors }
-        onExited: (code, status) => {
-            if (!root.active) return;
-            if (root.requestDirectory !== root.directory) { delay.restart(); return; }
-            root.listing = code === 0 && status === 0 ? output.text : errors.text.trim() || "Cannot read this directory.";
-        }
+    InProgressModel {
+        id: notebook
+        contextId: root.active ? root.contextId : ""
     }
 
     Text {
@@ -86,21 +81,26 @@ Rectangle {
         font { family: Theme.fontFamily; pixelSize: 12 }
     }
     Flickable {
+        id: activityScroll
         anchors.top: resolvedPath.visible ? resolvedPath.bottom : path.bottom; anchors.topMargin: 14
         anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
         clip: true
-        contentWidth: Math.max(width, listingText.implicitWidth + 34)
+        contentWidth: width
         contentHeight: Math.max(height, listingText.implicitHeight + 25)
         boundsBehavior: Flickable.StopAtBounds
-        onContentHeightChanged: { contentX = 0; contentY = 0; }
         ScrollBar.vertical: ScrollBar {}
-        ScrollBar.horizontal: ScrollBar {}
+        Connections {
+            target: root
+            function onContextIdChanged() { activityScroll.contentY = 0; }
+        }
         Text {
             id: listingText
             x: 17; y: 5
+            width: parent.width - 34
             text: root.listing
             textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
             color: "#b9c6d9"
             font { family: "monospace"; pixelSize: 12 }
         }

@@ -81,15 +81,19 @@ changes with the entire backup.
 `input_number.circadian_morning_ramp` controls minutes before wake (default 30,
 range 0–120). At 07:30 wake and 30 minutes, bedroom lights turn on at 07:00 and
 reach daytime brightness at 07:30. The original wake-time turn-on remains as a
-fallback. Blinds, motion rules, shared wake/sleep helpers, display morning fade,
-and temperature controls are unchanged.
+fallback. Blinds, motion rules, shared wake/sleep helpers, and temperature
+controls are unchanged. Screens use configured daytime brightness and colour
+immediately at wake; warming/dimming fades apply only in the evening/night.
 
 The existing two Adaptive Lighting profiles use morning settings from ramp start
 until the midpoint between virtual wake and sunset:
 
 - Overheads: night minimum → daytime maximum before wake.
 - Lamps: 1% → configured lamp level before wake.
-- Both: configured day white point throughout morning (5500 K by default).
+- Both: 4000 K throughout the pre-wake brightness ramp and at wake, then Adaptive
+  Lighting's solar colour curve gradually reaches configured day white at virtual
+  midday (5500 K by default). Morning white is capped at day white if set below
+  4000 K. This light-only colour ramp does not affect screens.
 
 At virtual midday, both profiles return to their original evening settings:
 overheads fade during the hour before sunset, lamps hold their configured level,
@@ -117,6 +121,8 @@ insets and tick positions, including mobile layout. Other thermal controls remai
 All preview ticks, tooltips, schedule labels and lighting status text use
 12-hour AM/PM time. Internal entity values and automation protocols remain 24-hour.
 HA's user language preferences have `time_format: "12"` for schedule input controls.
+Matching gold Wake and blue Sleep dashed markers cross each plot at shared wake
+and sleep times. Markers and ticks align across all three cards.
 
 Additional verification:
 

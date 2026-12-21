@@ -206,6 +206,13 @@ controls. Width, last selection and per-parent child selections persist locally 
 Existing directory-only groups remain navigable; **Make context** adds a notebook
 and persistent identity to that group without moving its children or repositories.
 
+The right-hand preview shows the selected context's 12 most recently updated
+OpenCode chat titles, followed by its Kanban In-Progress and Todo cards. Chats
+are scoped by context identity, not working directory; child-agent sessions and
+deleted portable chats are excluded. Local live titles and portable summaries
+are merged without importing transcripts. Previews refresh every five seconds
+while open. The working-directory path remains clickable for editing.
+
 `~/sessions/.context-layout.json` is the synchronized source of organizational
 labels and parent relationships, keyed by stable context UUID (deterministic IDs
 for legacy directory groups). One atomic file makes batch moves indivisible.

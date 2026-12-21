@@ -661,13 +661,14 @@ PanelWindow {
                         Text { anchors.centerIn: parent; visible: !organizer.results.length; text: "No matching contexts"; color: "#9aa6ba"; font.pixelSize: 16 }
                     }
                     Text { anchors.centerIn: parent; visible: !organizer.nodes.length; text: "No saved contexts yet. Create your first context above."; color: "#aab5c8"; font.pixelSize: 16 }
-                    WorkingDirectoryPreview {
+                    ContextActivityPreview {
                         id: directoryPreview
                         anchors.top: parent.top
                         anchors.bottom: parent.bottom
                         anchors.right: parent.right
                         width: Math.min(600, parent.width * 0.42)
                         readonly property var context: organizer.currentNode || organizer.node(organizer.currentParent)
+                        contextId: context && !context.is_group ? context.id : ""
                         directory: context ? context.cwd || context.path || "" : ""
                         configuredDirectory: context ? context.working_directory || directory : ""
                         targetDirectory: context ? context.working_directory_path || directory : ""

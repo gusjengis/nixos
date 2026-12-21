@@ -91,15 +91,16 @@ in
   config = lib.mkIf (config.desktopEnv.enable && config.personalDesktop.enable) {
     home.packages = [ sendspinPkg ];
 
-    # EasyEffects otherwise moves every new music stream into its desktop-owned
-    # graph, even when the stream explicitly requests a physical sink. Merge the
-    # exclusions into its own writable settings without replacing other prefs.
+    # Voice stays direct. Music uses EasyEffects while it is running, with the
+    # explicitly requested physical sink as the fallback outside a desktop login.
+    # Remove the old music exclusions without replacing unrelated preferences.
     home.activation.smartSpeakerEffectsBypass = lib.mkIf config.assistSatellite.enable (
       lib.hm.dag.entryAfter [ "writeBoundary" ] ''
         settings="$HOME/.config/easyeffects/db/easyeffectsrc"
         if [ -f "$settings" ]; then
           blocklist="$(${pkgs.kdePackages.kconfig}/bin/kreadconfig6 --file "$settings" --group StreamOutputs --key blocklist)"
-          for item in sendspin-speaker home-assistant-voice org.sendspin.cli org.home-assistant.voice; do
+          blocklist="$(printf '%s' "$blocklist" | ${pkgs.gnused}/bin/sed -E ':again; s/(^|,)(sendspin-speaker|org\.sendspin\.cli)(,|$)/\1/; t again; s/^,//; s/,$//')"
+          for item in home-assistant-voice org.home-assistant.voice; do
             case ",$blocklist," in
               *",$item,"*) ;;
               *) blocklist="''${blocklist:+$blocklist,}$item" ;;
@@ -130,7 +131,8 @@ in
         Type = "simple";
         Slice = "voice.slice";
         # PortAudio uses native PipeWire through ALSA, not PulseAudio. Tag that
-        # stream too, and bypass effects owned by the graphical login.
+        # stream too. EasyEffects may process it during a graphical login;
+        # retain a physical target for playback when effects are unavailable.
         Environment = [
           "PIPEWIRE_PROPS=${builtins.toJSON ({
             "application.id" = "org.sendspin.cli";

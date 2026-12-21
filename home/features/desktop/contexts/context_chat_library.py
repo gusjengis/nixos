@@ -569,6 +569,37 @@ def observe_conversation(context, database, origin, entry, current, head_path, o
     return chat_state.get(path, context["id"], origin)
 
 
+def preview_summaries(owner, limit=12):
+    """Read one context's chat titles without importing chats or changing readiness."""
+    context = ctl.selected_context(owner)
+    if context is None:
+        raise ValueError("Conversation owner is unavailable")
+    errors = []
+    try:
+        index, _, _, _ = read_index(context)
+    except (ValueError, KeyError, OSError) as exc:
+        index = {"chats": {}}
+        errors.append(str(exc))
+    try:
+        rows = native_rows(database_path(), owner=owner)
+    except (ValueError, OSError, RuntimeError, sqlite3.Error) as exc:
+        rows = {}
+        errors.append(str(exc))
+    entries = index["chats"]
+    summaries = {origin: {"chat": origin, "title": entry.get("title") or origin,
+                          "updated": entry.get("updated", 0)}
+                 for origin, entry in entries.items() if not entry.get("deleted")}
+    for row in rows.values():
+        if row["parent"] or entries.get(row["chat"], {}).get("deleted"):
+            continue
+        previous = summaries.get(row["chat"])
+        if previous is None or row["updated"] >= previous["updated"]:
+            summaries[row["chat"]] = {"chat": row["chat"], "title": row["title"] or row["chat"],
+                                      "updated": row["updated"]}
+    ordered = sorted(summaries.values(), key=lambda item: (-item["updated"], item["chat"]))
+    return {"context_id": owner, "chats": ordered[:limit], "total": len(ordered), "errors": errors}
+
+
 def list_summaries():
     context, visible = selected_context()
     database = database_path()
@@ -772,6 +803,8 @@ def main():
     commands.add_parser("sync")
     commands.add_parser("prepare")
     commands.add_parser("list")
+    command = commands.add_parser("preview")
+    command.add_argument("--owner", required=True)
     for name in ("check", "ensure"):
         command = commands.add_parser(name)
         command.add_argument("--owner", required=True)
@@ -792,6 +825,8 @@ def main():
         launch(args.native, args.arguments)
     elif args.command in {"prepare", "list"}:
         print(json.dumps(prepare()))
+    elif args.command == "preview":
+        print(json.dumps(preview_summaries(args.owner)))
     elif args.command == "check":
         print(json.dumps(check_conversation(args.owner, args.chat, args.session)))
     elif args.command == "ensure":

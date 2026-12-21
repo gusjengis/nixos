@@ -63,7 +63,7 @@ export function chartMarkup(points, width = 600) {
     `<line class="grid" x1="${left}" x2="${right}" y1="${y(t)}" y2="${y(t)}"/>
      <text x="${left - 9}" y="${y(t) + 4}" text-anchor="end">${t}°</text>`).join("");
   const ticks = tickHours.map((h) =>
-    `<text x="${x(h * 3600)}" y="225" text-anchor="${h === 0 ? "start" : h === 24 ? "end" : "middle"}">${clockLabel(h * 3600)}</text>`).join("");
+    `<text class="time-tick" x="${x(h * 3600)}" y="225" text-anchor="${h === 0 ? "start" : h === 24 ? "end" : "middle"}">${clockLabel(h * 3600).replace(":00", "")}</text>`).join("");
   const markers = model.points.map((p, i) => {
     const previous = model.points[(i + model.points.length - 1) % model.points.length];
     const old = previous.end_temperature ?? previous.temperature;
@@ -72,9 +72,19 @@ export function chartMarkup(points, width = 600) {
       <circle class="before" cx="${x(p.seconds)}" cy="${y(old)}" r="4"/>
       <circle class="point" cx="${x(p.seconds)}" cy="${y(p.temperature)}" r="4.5"/></g>`;
   }).join("");
+  const scheduleMarkers = model.points.filter(p => /^(wake|sleep)$/i.test(p.label || "")).map(p => {
+    const label = p.label.toLowerCase() === "wake" ? "Wake" : "Sleep";
+    const color = label === "Wake" ? "#f4c76b" : "#8faaff";
+    const end = p.seconds > 0.8 * 86400;
+    return `<g class="schedule-marker" data-marker="${label.toLowerCase()}" style="color:${color}">
+      <title>${label}: ${clockLabel(p.seconds)}</title>
+      <line x1="${x(p.seconds)}" x2="${x(p.seconds)}" y1="${top}" y2="${bottom}"/>
+      <text x="${x(p.seconds)+(end?-4:4)}" y="${top-7}" text-anchor="${end?"end":"start"}">${label}</text>
+    </g>`;
+  }).join("");
   return `<svg viewBox="0 0 ${width} 240" role="img" aria-labelledby="chart-title chart-description">
     <title id="chart-title">Daily target temperature</title><desc id="chart-description">${escape(description)}</desc>
-    ${grid}${ticks}<path class="target" d="${stepPath(model, x, y)}"/>${markers}
+    ${grid}${ticks}<path class="target" d="${stepPath(model, x, y)}"/>${markers}${scheduleMarkers}
     </svg><div class="transitions">${model.points.map((p) =>
       `<div><strong>${escape(p.label || "Change")}</strong> <span>${clockLabel(p.seconds)}</span> <b>${p.temperature}°F${p.end_temperature !== undefined ? ` → ${p.end_temperature}°F` : ""}</b></div>`).join("")}</div>`;
 }
@@ -118,6 +128,8 @@ if (typeof customElements !== "undefined") {
         svg text { fill: var(--secondary-text-color); font-size: 12px; font-family: inherit; }
         .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
         .guide { stroke: var(--secondary-text-color); stroke-dasharray: 3 5; opacity: .25; }
+        .schedule-marker line { stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 4 3; }
+        .schedule-marker text { fill: currentColor; font-size: 11px; font-weight: 600; }
         .target { fill: none; stroke: var(--primary-color, #03a9f4); stroke-width: 3; stroke-linejoin: round; }
         .point { fill: var(--primary-color, #03a9f4); }
         .before { fill: var(--ha-card-background, var(--card-background-color, white)); stroke: var(--primary-color, #03a9f4); stroke-width: 2; }
