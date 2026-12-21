@@ -38,6 +38,7 @@ hl.layer_rule({
 	name = "office-blackout",
 	match = { namespace = "^office-blackout$" },
 	no_anim = true,
-	order = 10000,
+	-- Hyprland sorts descending, then paints forwards: lowest order is topmost.
+	order = -10000,
 	no_workspace_blur = true,
 })

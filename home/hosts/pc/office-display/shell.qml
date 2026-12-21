@@ -30,8 +30,11 @@ ShellRoot {
         id: acknowledge
         interval: 150
         onTriggered: {
-            if (root.monitor && (!root.blank || cover.visible))
-                bridge.write(JSON.stringify({ack: root.revision, blank: root.blank}) + "\n");
+            bridge.write(JSON.stringify({
+                ack: root.revision,
+                blank: root.blank,
+                available: !!root.monitor && (!root.blank || cover.visible)
+            }) + "\n");
         }
     }
     onMonitorChanged: acknowledge.restart()

@@ -147,7 +147,7 @@ def bridge():
                     try:
                         ack = json.loads(line)
                         if ack.get("ack") == revision and ack.get("blank") == policy.state()["blank"]:
-                            acknowledged = True
+                            acknowledged = ack.get("available") is True
                             events.put(("publish", None))
                     except ValueError:
                         pass
