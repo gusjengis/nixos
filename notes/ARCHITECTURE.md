@@ -60,6 +60,13 @@ Home Manager imports `home/features`, then `home/hosts/<host>`. Host files set
 role switches such as `desktopEnv.enable`, `dev.enable`, `laptop.enable`,
 `gaming.enable`, `gameDev.enable`, `bambu.enable`, and `windowsVm.enable`.
 
+All Hyprland devices use `home/features/desktop/hyprland/config/hyprland.lua`.
+Home Manager links each machine's `home/hosts/<host>/monitors.lua` into that
+directory; the shared entry point loads it with `require`, so edits participate
+in Hyprland's automatic reload. Legion selects `hyprland.appliance.enable`
+without enabling the full desktop: it retains its clock, wallpaper, blackout
+and minimal startup, while sharing the entry point and monitor loader.
+
 System evaluation is pure. Public SSH keys are committed to `system/keys/` and
 read at evaluation time. A missing key must not silently produce a remote system
 without authorized access.

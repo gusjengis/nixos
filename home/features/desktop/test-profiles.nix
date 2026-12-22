@@ -3,6 +3,7 @@ let
   flake = builtins.getFlake ("path:" + toString ../../..);
   conference = flake.homeConfigurations.agc-conference.config;
   workstation = flake.homeConfigurations.mac.config;
+  appliance = flake.homeConfigurations.legion.config;
   withoutContexts =
     (flake.homeConfigurations.mac.extendModules {
       modules = [ { desktopContexts.enable = false; } ];
@@ -90,7 +91,14 @@ assert present [
 ] workstation;
 assert absent [ "linux-wallpaperengine" ] conference;
 assert absent [ "linux-wallpaperengine" ] workstation;
+assert appliance.hyprland.appliance.enable && !appliance.desktopEnv.enable;
+assert !appliance.desktopContexts.enable && !appliance.personalDesktop.enable;
+assert appliance.xdg.configFile.hypr.source == flake.homeConfigurations.pc.config.xdg.configFile.hypr.source;
+assert builtins.hasAttr "hyprlandHostConfig" appliance.home.activation;
+assert !(builtins.hasAttr "tailscale-tray" appliance.systemd.user.services);
+assert present [ "hyprland" "hyprpaper" "quickshell" "wallpaperctl" ] appliance;
 {
+  appliance = "PASS: Legion shares the Hyprland core without desktop services";
   conference = "PASS: meeting apps/core utilities retained; contexts/personal/development disabled";
   workstation = "PASS: existing desktop contexts and workstation packages retained";
   independent = "PASS: desktopContexts can be disabled on another host without disabling personal/development modules";
