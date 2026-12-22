@@ -1,0 +1,316 @@
+diff --git a/music_assistant/constants.py b/music_assistant/constants.py
+index a6c9c6698..40303dca6 100644
+--- a/music_assistant/constants.py
++++ b/music_assistant/constants.py
+@@ -432,7 +432,7 @@ PROVIDER_LOAD_CONCURRENCY = 8
+ # the error code recorded for a provider load that failed with an error that is not a
+ # MusicAssistantError, which is a bug rather than a handled condition
+ UNHANDLED_PROVIDER_ERROR_CODE: Final = 999
+-PROVIDERS_WITH_SHAREABLE_URLS = ("spotify", "qobuz", "apple_music", "deezer")
++PROVIDERS_WITH_SHAREABLE_URLS = ("spotify", "qobuz", "apple_music", "deezer", "ytmusic_free")
+ # the provider of an item known only by an external id, which is looked up on the music
+ # providers when it is opened or played; its item id is built by external_item_id()
+ EXTERNAL_ID_PROVIDER: Final[str] = "external"
+diff --git a/music_assistant/controllers/music/controller.py b/music_assistant/controllers/music/controller.py
+index 82060a66d..b117d7e54 100644
+--- a/music_assistant/controllers/music/controller.py
++++ b/music_assistant/controllers/music/controller.py
+@@ -784,13 +784,29 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
+             base_class=SearchResults,
+         ):
+             return cast("SearchResults", cache)
++        linked_item = None
++        linked_field = ""
+         # Check if the search query is a streaming provider public shareable URL
+         if (
+             url_result := await self._search_shareable_url(
+                 search_query, media_types, None if providers is None else search_providers
+             )
+         ) is not None:
+-            return url_result
++            for field in (
++                "tracks",
++                "albums",
++                "artists",
++                "playlists",
++                "radio",
++                "audiobooks",
++                "podcasts",
++            ):
++                if linked := getattr(url_result, field):
++                    linked_item, linked_field = linked[0], field
++                    search_query = linked_item.name
++                    break
++            if linked_item is None:
++                return url_result
+         # handle normal global search by querying the library and all providers
+         # the library (if included) is searched first: it is fast and its results are
+         # used to deduplicate provider results and to skip provider searches for media
+@@ -936,6 +952,15 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
+             "sound_effects",
+         ):
+             setattr(result, field, sort_search_result(search_query, getattr(result, field)))
++        if linked_item is not None and limit > 0:
++            ids = {(m.provider_domain, m.item_id) for m in linked_item.provider_mappings}
++            related = [
++                item
++                for item in getattr(result, linked_field)
++                if item.uri != linked_item.uri
++                and not any((m.provider_domain, m.item_id) in ids for m in item.provider_mappings)
++            ]
++            setattr(result, linked_field, [linked_item, *related][:limit])
+         # only cache the combined result if all providers contributed,
+         # so a failed or timed out provider is retried on a next search
+         if all_results_complete:
+@@ -1594,7 +1619,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
+         self, uri: str, allow_update_metadata: bool = False
+     ) -> MediaItemType | BrowseFolder:
+         """Fetch MediaItem by uri."""
+-        media_type, provider_instance_id_or_domain, item_id = await parse_uri(uri)
++        media_type, provider_instance_id_or_domain, item_id = self._youtube_link(
++            uri
++        ) or await parse_uri(uri)
+         return await self.get_item(
+             media_type=media_type,
+             item_id=item_id,
+@@ -3514,6 +3541,41 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
+             for db_row in db_rows
+         ]
+ 
++    def _youtube_link(self, uri: str) -> tuple[MediaType, str, str] | None:
++        """Use the visible free provider for video and playlist URLs, including saved clips."""
++        from urllib.parse import urlsplit
++
++        if not uri.startswith(("http://", "https://")):
++            return None
++        try:
++            host = urlsplit(uri).hostname
++        except ValueError:
++            return None
++        if host not in {
++            "youtube.com",
++            "www.youtube.com",
++            "m.youtube.com",
++            "music.youtube.com",
++            "youtu.be",
++        }:
++            return None
++        if not self.get_visible_provider("ytmusic_free"):
++            return None
++        from music_assistant.providers.ytmusic_free import (
++            YoutubeMusicFreeProvider,
++            _encode_track_id,
++            _split_trim_spec,
++        )
++
++        url, start, end = _split_trim_spec(uri.strip())
++        parts = urlsplit(url).path.strip("/").split("/")
++        if len(parts) >= 2 and parts[0] in ("shorts", "embed") and parts[1]:
++            return MediaType.TRACK, "ytmusic_free", _encode_track_id(parts[1], start, end)
++        if resolved := YoutubeMusicFreeProvider._parse_youtube_url(uri):
++            kind, item_id = resolved
++            return MediaType(kind), "ytmusic_free", item_id
++        return None
++
+     async def _search_shareable_url(
+         self,
+         search_query: str,
+@@ -3531,9 +3593,9 @@ class MusicController(MusicDatabaseSetupMixin, CoreController):
+             the URL is only resolved when one of them serves it. None for an unscoped search.
+         """
+         try:
+-            media_type, provider_instance_id_or_domain, item_id = await parse_uri(
+-                search_query, validate_id=True
+-            )
++            media_type, provider_instance_id_or_domain, item_id = self._youtube_link(
++                search_query
++            ) or await parse_uri(search_query, validate_id=True)
+         except InvalidProviderURI:
+             return None
+         except InvalidProviderID as err:
+diff --git a/music_assistant/controllers/player_queues/controller.py b/music_assistant/controllers/player_queues/controller.py
+index 9049c2678..a0ab16dc8 100644
+--- a/music_assistant/controllers/player_queues/controller.py
++++ b/music_assistant/controllers/player_queues/controller.py
+@@ -877,6 +877,7 @@ class PlayerQueuesController(
+         sort_field: SortField | None = None,
+         sort_direction: SortDirection | None = None,
+         start_position: float | None = None,
++        start_index: int | None = None,
+     ) -> None:
+         """
+         Play media item(s) on the given queue.
+@@ -887,6 +888,7 @@ class PlayerQueuesController(
+         :param radio_mode: Deprecated — translated to a radio_playlist:// dynamic playlist;
+             prefer enqueuing that URI directly.
+         :param start_item: Optional item to start the playlist or album from.
++        :param start_index: Zero-based starting entry in an explicit media array.
+         :param sort_by: Deprecated, use sort_field and sort_direction: the sort key of an
+             outdated client, which only counts when no sort_field is given.
+         :param start_from_beginning: Deprecated, use start_position=0: an outdated client's
+@@ -912,6 +914,15 @@ class PlayerQueuesController(
+         self._check_player_permission(queue_id)
+         if not self.get(queue_id):
+             raise PlayerUnavailableError(f"Queue {queue_id} is not available")
++        if start_index is not None and (
++            type(start_index) is not int
++            or not isinstance(media, list)
++            or not 0 <= start_index < len(media)
++            or start_item is not None
++            or radio_mode
++            or option not in (None, QueueOption.PLAY, QueueOption.REPLACE)
++        ):
++            raise InvalidDataError("start_index requires a valid array entry and play or replace")
+         # a request with a sort that is not offered is rejected before anything is played
+         sort_field, sort_direction = await _resolve_play_sort(
+             media, sort_field, sort_direction, sort_by
+@@ -969,6 +980,7 @@ class PlayerQueuesController(
+                 sort_direction,
+                 shuffle,
+                 start_position,
++                **({"start_index": start_index} if start_index is not None else {}),
+             )
+ 
+     @api_command(
+diff --git a/music_assistant/controllers/player_queues/queue_loader.py b/music_assistant/controllers/player_queues/queue_loader.py
+index ff744a60a..1c15dde45 100644
+--- a/music_assistant/controllers/player_queues/queue_loader.py
++++ b/music_assistant/controllers/player_queues/queue_loader.py
+@@ -178,6 +178,7 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+         option: QueueOption | None,
+         pin_first: bool = False,
+         requested_shuffle: bool | None = None,
++        start_index: int = 0,
+     ) -> None:
+         """
+         Load queue items into the queue according to the given enqueue option.
+@@ -257,7 +258,7 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                         keep_played=False,
+                         shuffle=shuffle,
+                     )
+-                await self._start_queue(queue_id, 0)
++                await self._start_queue(queue_id, start_index)
+             return
+         # handle next: add item(s) in the index next to the playing/loaded/buffered index
+         if option == QueueOption.NEXT:
+@@ -309,7 +310,7 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                     insert_at_index=play_at_index,
+                     shuffle=shuffle,
+                 )
+-            next_index = min(play_at_index, len(self._queue_data[queue_id].items) - 1)
++            next_index = min(play_at_index + start_index, len(self._queue_data[queue_id].items) - 1)
+             await self._start_queue(queue_id, next_index)
+             return
+         # handle add: add/append item(s) to the remaining queue items
+@@ -1003,6 +1004,7 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+         sort_direction: SortDirection | None = None,
+         shuffle: bool | None = None,
+         start_position: float | None = None,
++        start_index: int | None = None,
+     ) -> None:
+         """
+         Play media under the player's playback lock, without checking the caller's permissions.
+@@ -1083,8 +1085,9 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+         # reported to the caller when none of the requested items made it through
+         last_item_error: MusicAssistantError | None = None
+         # resolve all media items
++        selected_offset: int | None = None
+         async with play_request_deadline(self.translation_owner):
+-            for item in media_list:
++            for entry_index, item in enumerate(media_list):
+                 try:
+                     requested = item
+                     if isinstance(requested, dict):
+@@ -1107,6 +1110,11 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                     # handle default enqueue option if needed
+                     if option is None:
+                         option = self._default_enqueue_option(media_item.media_type, queue_id)
++                        if start_index is not None and option not in (
++                            QueueOption.PLAY,
++                            QueueOption.REPLACE,
++                        ):
++                            raise InvalidDataError("Indexed playback requires play or replace")
+                         # settled from the resolved option for the same reason as the reset below
+                         already_dynamic = queue.is_dynamic and option in (
+                             QueueOption.ADD,
+@@ -1147,6 +1155,12 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                                     msg, translation_key="media_not_available_for_user"
+                                 ) from err
+ 
++                    if entry_index == start_index and isinstance(
++                        media_item, (Playlist, Album, Track)
++                    ):
++                        self.mass.player_queues.refuse_held_item(
++                            media_item, queue_id, playback_user
++                        )
+                     # like the shuffle state below, the first item that resolves decides for the batch
+                     if not first_item_resolved:
+                         first_item_resolved = True
+@@ -1160,6 +1174,7 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                         if (
+                             option in (QueueOption.PLAY, QueueOption.REPLACE)
+                             and not shuffled_batch
++                            and start_index is None
+                             and isinstance(media_item, (Playlist, Album, Track))
+                         ):
+                             self.mass.player_queues.refuse_held_item(
+@@ -1287,6 +1302,8 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                             played_copy=played_copy,
+                             start_position=start_position,
+                         )
++                        if entry_index == start_index and resolved_items:
++                            selected_offset = len(media_items)
+                         media_items += resolved_items
+                         if finite_parent is not None and resolved_items:
+                             # record the finite parent as a source (kept for a later dynamic
+@@ -1300,9 +1317,29 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+                     # the item is playable, its source is busy: the play is refused as a whole
+                     raise
+                 except MusicAssistantError as err:
++                    if start_index is not None and option not in (
++                        None,
++                        QueueOption.PLAY,
++                        QueueOption.REPLACE,
++                    ):
++                        raise
+                     self.logger.warning("Skipping %s: %s", item, err)
+                     last_item_error = err
+ 
++        queue_start = 0
++        if start_index is not None:
++            if option not in (QueueOption.PLAY, QueueOption.REPLACE) or has_dynamic_source(
++                source_items
++            ):
++                raise InvalidDataError("Indexed playback requires a finite play or replace batch")
++            if selected_offset is None or not can_be_enqueued(media_items[selected_offset].item):
++                raise MediaNotFoundError(
++                    "Selected item is not playable", translation_key="no_playable_items"
++                )
++            queue_start = sum(
++                resolved.look_up_when_played or can_be_enqueued(resolved.item)
++                for resolved in media_items[:selected_offset]
++            )
+         if reset_enqueued:
+             self._reset_enqueued_media_items(queue_data)
+         # Use FIFO list to keep track of the last 10 played items
+@@ -1381,6 +1418,9 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+             raise MediaNotFoundError("No playable items found", translation_key="no_playable_items")
+ 
+         # playing an album again is a new play of it, so it is credited again
++        if start_index is not None and queue.shuffle_enabled:
++            queue_items.insert(0, queue_items.pop(queue_start))
++            queue_start = 0
+         queue_data.credited_albums.difference_update(
+             album.uri for item in queue_items if (album := played_from_album(item))
+         )
+@@ -1388,8 +1428,9 @@ class QueueLoaderMixin(_PlayerQueuesBase):
+             queue_id,
+             queue_items,
+             option,
+-            pin_first=start_item is not None,
++            pin_first=start_item is not None or start_index is not None,
+             requested_shuffle=shuffle,
++            start_index=queue_start,
+         )
+ 
+     async def _resolve_play_media_entry(

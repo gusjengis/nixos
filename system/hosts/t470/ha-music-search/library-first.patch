@@ -1,0 +1,116 @@
+--- media_browser.py
++++ media_browser.py
+@@ -1,6 +1,7 @@
+ """Media Source Implementation."""
+ 
+ import logging
++import re
+ from typing import TYPE_CHECKING, Any, cast
+ 
+ from music_assistant_client.helpers import LinkedUser
+@@ -682,6 +683,54 @@
+     return mapping.get(media_type)
+ 
+ 
++def _voice_search_name(value: str) -> str:
++    """Compare speech spellings such as staying/stayin' without punctuation."""
++    value = re.sub(r"(?<=\w)ing\b", "in", value.casefold())
++    return re.sub(r"[^\w]+", " ", value).strip()
++
++
++async def _search_library_first(
++    mass: MusicAssistantClient,
++    search_query: str,
++    media_types: list[MASSMediaType],
++    limit: int,
++    user: LinkedUser | None,
++) -> SearchResults:
++    """Keep library candidates ahead of every provider and media-type group."""
++    results = await mass.music.search(
++        search_query, media_types=media_types, limit=limit, library_only=True, user=user
++    )
++    # STT commonly expands sung/apostrophized -in' to -ing. Try that small
++    # spelling variant locally before giving up and querying global providers.
++    if not any(item.available for field in (
++        "artists", "albums", "tracks", "playlists", "radio", "audiobooks", "podcasts"
++    ) for item in getattr(results, field)):
++        variant = re.sub(r"(?<=\w)ing\b", "in", search_query, flags=re.IGNORECASE)
++        if variant != search_query:
++            results = await mass.music.search(
++                variant, media_types=media_types, limit=limit, library_only=True, user=user
++            )
++
++    # Album/track artists exist in the library even if the artist itself was
++    # never explicitly saved. Resolve that local artist rather than playing
++    # whichever album happened to be returned first for e.g. C418.
++    if MASSMediaType.ARTIST in media_types and not results.artists:
++        for item in [*results.albums, *results.tracks]:
++            artist = next((artist for artist in item.artists
++                           if _voice_search_name(artist.name) == _voice_search_name(search_query)), None)
++            if artist is not None:
++                results.artists = [await mass.music.get_item_by_uri(artist.uri)]
++                break
++
++    if any(item.available for field in (
++        "artists", "albums", "tracks", "playlists", "radio", "audiobooks", "podcasts"
++    ) for item in getattr(results, field)):
++        return results
++    return await mass.music.search(
++        search_query, media_types=media_types, limit=limit, user=user
++    )
++
++
+ async def async_search_media(
+     mass: MusicAssistantClient,
+     query: SearchMediaQuery,
+@@ -717,12 +766,47 @@
+ 
+         # Execute search using the Music Assistant API if we haven't already done so
+         if search_results is None:
+-            search_results = await mass.music.search(
+-                search_query, media_types=media_types, limit=limit, user=user
+-            )
++            # Preserve contextual/URL browsing. Root search is also the tool
++            # used by Assist, including a later LLM conversation agent.
++            if not query.media_content_id and "://" not in search_query:
++                if " by " in search_query.casefold() and MASSMediaType.TRACK in media_types:
++                    literal = await mass.music.search(
++                        search_query, media_types=media_types, limit=limit, library_only=True, user=user
++                    )
++                    if any(track.available and _voice_search_name(track.name) == _voice_search_name(search_query)
++                           for track in literal.tracks):
++                        # "Stand By Me" is a title, not title="Stand", artist="Me".
++                        search_results = literal
++                    else:
++                        title, artist = re.split(r"\s+by\s+", search_query, maxsplit=1, flags=re.IGNORECASE)
++                        if title.strip() and artist.strip():
++                            search_query = f"{artist.strip()} - {title.strip()}"
++                            media_types = [MASSMediaType.TRACK]
++                if search_results is None:
++                    search_results = await _search_library_first(
++                        mass, search_query, media_types, limit, user
++                    )
++            else:
++                search_results = await mass.music.search(
++                    search_query, media_types=media_types, limit=limit, user=user
++                )
+ 
+         # Process the search results
+         result = _process_search_results(mass, search_results, media_types)
++        if not query.media_content_id and "://" not in search_query:
++            # An exact saved song beats an album/artist substring match.
++            # Exact artist names still beat tracks merely tagged with that artist.
++            names = {
++                item.uri: item.name
++                for field in ("artists", "albums", "tracks", "playlists", "radio", "audiobooks", "podcasts")
++                for item in getattr(search_results, field)
++            }
++            title = search_query.split(" - ", 1)[-1]
++            priority = {MediaClass.TRACK: 0, MediaClass.ARTIST: 1, MediaClass.ALBUM: 2}
++            result.sort(key=lambda item: (
++                _voice_search_name(names[item.media_content_id]) != _voice_search_name(title),
++                priority.get(item.media_class, 3),
++            ))
+         return SearchMedia(result=result)
+ 
+     except Exception as err:

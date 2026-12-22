@@ -1,0 +1,51 @@
+--- a/music/controller.py
++++ b/music/controller.py
+@@ -117,2 +117,3 @@
+ from music_assistant.helpers.collections import get_collection_item_media_type_from_item_id
++from music_assistant.helpers.collection_tracks import collection_tracks, matching_tracks, unique_tracks
+ from music_assistant.helpers.compare import (
+@@ -674,1 +675,6 @@
++    @api_command("music/saved_mix", required_scope=Scope.LIBRARY_READ, allow_impersonation=True)
++    async def saved_mix(self, filters: dict) -> dict:
++        from music_assistant.helpers.collection_tracks import saved_mix
++        return await saved_mix(self.mass, filters)
++
+     async def search_library(
+@@ -709,2 +715,8 @@
+                 setattr(result, result_fields[media_type], items)
++        if MediaType.TRACK in media_types:
++            contained = matching_tracks(await collection_tracks(self.mass), search_query)
++            result.tracks = unique_tracks([*result.tracks, *contained])
++            title = search_query.partition(" - ")[-1] if " - " in search_query else search_query
++            result.tracks.sort(key=lambda track: not compare_strings(track.name, title, strict=False))
++            result.tracks = result.tracks[:limit]
+         return result
+--- a/player_queues/media_resolver.py
++++ b/player_queues/media_resolver.py
+@@ -44,2 +44,3 @@
+ from music_assistant.controllers.webserver.helpers.auth_middleware import ImpersonatedUser
++from music_assistant.helpers.collection_tracks import collection_tracks, unique_tracks
+ from music_assistant.helpers.collections import (
+@@ -192,1 +193,5 @@
+-            artist_items_conf = "top_tracks"
++            preference = self.mass.config.get_raw_core_config_value(
++                self.queues.domain, CONF_DEFAULT_ENQUEUE_SELECT_ARTIST,
++                ENQUEUE_SELECT_ARTIST_DEFAULT_VALUE,
++            )
++            artist_items_conf = "prefer_library" if preference == "prefer_library" else "top_tracks"
+@@ -926,3 +931,12 @@
+-        if (library_artist := await self._resolve_library_artist(artist)) is None:
+-            return []
+-        return await self.mass.music.artists.tracks(library_artist.item_id, "library", limit=None)
++        from music_assistant.helpers.compare import compare_artists
++
++        library_artist = await self._resolve_library_artist(artist)
++        direct = (
++            await self.mass.music.artists.tracks(library_artist.item_id, "library", limit=None)
++            if library_artist else []
++        )
++        contained = [
++            track for track in await collection_tracks(self.mass)
++            if compare_artists(track.artists, [library_artist or artist], any_match=True)
++        ]
++        return unique_tracks([*direct, *contained])

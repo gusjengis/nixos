@@ -2,6 +2,7 @@
   imports = [
     ./contexts
     ./cursor
+    ./ha-assist
     ./hyprland
     ./quickshell
     ./screenshots

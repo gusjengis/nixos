@@ -1,0 +1,109 @@
+--- a/ytmusic_free/__init__.py
++++ b/ytmusic_free/__init__.py
+@@ -2185,6 +2185,11 @@
+                 return self._apply_trim(track, prov_track_id, start, end)
+         except Exception as e:
+             self.logger.debug("get_song failed for %s: %s", video_id, e)
++        try:
++            if track := await self._get_track_via_ytdlp(video_id):
++                return self._apply_trim(track, prov_track_id, start, end)
++        except Exception as err:  # noqa: BLE001 - metadata failure retains the minimal fallback
++            self.logger.debug("yt-dlp metadata failed for %s: %s", video_id, err)
+         return self._minimal_track(prov_track_id)
+ 
+     def _apply_trim(
+@@ -2791,6 +2796,10 @@
+             for index, track_obj in enumerate(tracks_raw, 1):
+                 if not track_obj.get("isAvailable", True):
+                     continue
++                if not track_obj.get("videoId"):
++                    if not (video_id := self._playlist_thumbnail_video_id(track_obj)):
++                        continue
++                    track_obj = {**track_obj, "videoId": video_id}
+                 with suppress(InvalidDataError, KeyError, TypeError):
+                     track = self._parse_track(track_obj)
+                     if track:
+@@ -2863,6 +2872,22 @@
+             return await self._get_playlist_tracks_via_ytdlp(prov_playlist_id)
+ 
+     @staticmethod
++    def _playlist_thumbnail_video_id(track_obj: dict) -> str | None:
++        """Recover an available playlist entry's video id from YouTube artwork."""
++        if track_obj.get("isAvailable") is not True:
++            return None
++        for thumbnail in track_obj.get("thumbnails") or []:
++            if not isinstance(thumbnail, dict) or not isinstance(thumbnail.get("url"), str):
++                continue
++            if match := re.fullmatch(
++                r"https://(?:i|img)\d*\.ytimg\.com/vi(?:_webp)?/([\w-]{11})/[^\s]+",
++                thumbnail["url"],
++                flags=re.ASCII,
++            ):
++                return match[1]
++        return None
++
++    @staticmethod
+     def _parse_playlist_track_count(playlist_obj: dict) -> int | None:
+         """Return the playlist's reported track count when ytmusicapi exposes it."""
+         raw_count = playlist_obj.get("trackCount") or playlist_obj.get("count")
+@@ -2967,6 +2992,7 @@
+             is_editable=False,
+         )
+         playlist.owner = info.get("uploader") or info.get("channel") or self.name
++        playlist.metadata.description = info.get("description") or None
+         if thumbnails := info.get("thumbnails"):
+             playlist.metadata.images = self._parse_thumbnails(thumbnails)
+         return playlist
+@@ -4449,6 +4475,39 @@
+             content_type=ContentType.OPUS if self._prefer_quality else ContentType.M4A,
+         )
+ 
++    async def _get_track_via_ytdlp(self, video_id: str) -> Track | None:
++        """Resolve public video metadata without downloading media."""
++
++        def _extract() -> dict | None:
++            if self._yt_dlp_module is None:
++                self._yt_dlp_module = importlib.import_module("yt_dlp")
++            with self._yt_dlp_module.YoutubeDL(
++                {
++                    "quiet": True,
++                    "no_warnings": True,
++                    "skip_download": True,
++                    "noplaylist": True,
++                    "extractor_args": {"youtube": {"skip": ["hls", "dash"]}},
++                    "sleep_interval_requests": 1,
++                }
++            ) as ydl:
++                return ydl.extract_info(f"https://www.youtube.com/watch?v={video_id}", download=False)
++
++        info = await asyncio.to_thread(_extract)
++        if not info or info.get("availability") not in (None, "public", "unlisted"):
++            return None
++        track = self._parse_track(
++            {
++                "videoId": video_id,
++                "title": info.get("track") or info.get("title") or video_id,
++                "duration_seconds": int(info.get("duration") or 0),
++                "artists": [{"name": info.get("artist") or info.get("uploader") or "Unknown Artist"}],
++                "thumbnails": info.get("thumbnails") or [],
++            }
++        )
++        track.metadata.description = info.get("description") or None
++        return track
++
+     def _minimal_track(self, track_id: str) -> Track:
+         """Return a bare-minimum Track so playback can still proceed.
+ 
+--- a/ytmusic_free/manifest.json
++++ b/ytmusic_free/manifest.json
+@@ -4,8 +4,8 @@
+   "stage": "stable",
+   "name": "YouTube Music (Free)",
+   "description": "Stream YouTube Music without a premium subscription. Uses yt-dlp for audio extraction. Optional browser cookie auth unlocks library sync and recommendations.",
+-  "codeowners": ["sproft"],
+-  "documentation": "https://github.com/sproft/ytmusic-free-provider/blob/main/README.md",
++  "codeowners": ["@sproft"],
++  "documentation": "https://github.com/sproft/music-assistant-ytmusic/blob/main/README.md",
+   "requirements": [
+     "ytmusicapi>=1.7.0",
+     "yt-dlp[default]>=2026.8.18.122307.dev0"
