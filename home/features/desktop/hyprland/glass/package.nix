@@ -38,6 +38,7 @@ pkgs.hyprlandPlugins.mkHyprlandPlugin {
     ./dock-menu.patch
     ./dock-ink-regions.patch
     ./upstream-context.patch
+    ./scaled-blur.patch
   ];
   # Compatibility patches also update these source fragments.
   prePatch = ''

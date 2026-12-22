@@ -175,12 +175,12 @@ let
 
   launchers = [ windowsRdp ] ++ lib.optional cfg.og.enable ogRdp;
   csvOptions = pkgs.writeText "conference-rdp-options.json" (builtins.toJSON (
-    lib.drop 2 (rdpArgs { address = ""; user = ""; domain = ""; })
-    ++ [ "/dvc:rdpecam" "/microphone:sys:pulse" ]
+    lib.remove "/cert:tofu" (lib.drop 2 (rdpArgs { address = ""; user = ""; domain = ""; }))
+    ++ [ "/cert:ignore" "/dvc:rdpecam" "/microphone:sys:pulse" ]
   ));
   csvRdp = pkgs.writeShellApplication {
     name = "conference-rdp";
-    runtimeInputs = [ pkgs.python3 rdpClient pkgs.libnotify ];
+    runtimeInputs = [ pkgs.python3 rdpClient pkgs.libnotify pkgs.quickshell ];
     text = ''
       exec python3 "${repoRoot}/home/features/remote/windows-vm/csv-rdp.py" \
         ${lib.escapeShellArg cfg.remotesFile} ${csvOptions} "$@"
