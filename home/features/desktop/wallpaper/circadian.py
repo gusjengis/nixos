@@ -1,6 +1,7 @@
 """Mirror HA's retained virtual day, keeping the last schedule offline."""
 from datetime import datetime
 import json
+import math
 import os
 from pathlib import Path
 import subprocess as sp
@@ -25,9 +26,23 @@ def parse(text):
                 0 < data[p+'_gain'] <= 100 and 1000 <= data[p+'_kelvin'] <= 6500
                 for p in ('day','night')):
             raise ValueError('invalid display settings')
+        override = data.get('override', {})
+        if not isinstance(override, dict) or any(
+                type(override.get(k, 0)) not in (int, float)
+                or not math.isfinite(override.get(k, 0)) for k in ('offset', 'expires')):
+            raise ValueError('invalid time override')
+        if abs(override.get('offset', 0)) > 86400:
+            raise ValueError('invalid time offset')
     except (KeyError, TypeError) as exc:
         raise ValueError('invalid schedule') from exc
     return rise.hour*3600 + rise.minute*60 + rise.second, span, data
+
+
+def lighting_seconds(now, data):
+    """Only appearance uses virtual time; an offline cache cannot extend expiry."""
+    override = data.get('override', {})
+    offset = override.get('offset', 0) if override.get('expires', 0) > now.timestamp() else 0
+    return (now.hour*3600 + now.minute*60 + now.second + offset) % 86400
 
 
 def target(now, rise, span, data):
@@ -42,7 +57,8 @@ def target(now, rise, span, data):
         phase = 'twilight'
     else:
         phase = 'night'
-    daylight = max(0, min(1, min(age,left)/(data['transition']*60)))
+    # Screens use day settings from wake; only evening fades toward night settings.
+    daylight = max(0, min(1, left/(data['transition']*60)))
     def blend(key):
         return round((1-daylight)*data['night_'+key] + daylight*data['day_'+key])
     return phase, blend('kelvin'), blend('gain')
@@ -59,7 +75,9 @@ def subscribe():
     remote = '''broker=$(systemctl show -p ExecStart --value mosquitto | cut -d' ' -f2)
 exec "${broker#path=}_sub" -h 127.0.0.1 -t home/circadian/day -q 1'''
     while True:
-        with sp.Popen(['ssh', '-F', '/dev/null', '-T', '-oBatchMode=yes', '-oIdentitiesOnly=yes',
+        # A remote PTY sends SIGHUP on disconnect. Without it an idle subscriber
+        # survives until its next write, leaking broker sockets after restarts.
+        with sp.Popen(['ssh', '-F', '/dev/null', '-tt', '-oBatchMode=yes', '-oIdentitiesOnly=yes',
                        '-i', str(Path.home()/'.config/secrets/ssh/fleet_ed25519'),
                        '-oHostKeyAlias=t470', '-oStrictHostKeyChecking=yes',
                        '-oUserKnownHostsFile='+os.environ['CIRCADIAN_HOSTS'],
@@ -86,7 +104,8 @@ def main():
             changed.clear()
             if cache.exists():
                 now = datetime.now()
-                current = target(now.hour*3600+now.minute*60+now.second, *parse(cache.read_text()))
+                rise, span, data = parse(cache.read_text())
+                current = target(lighting_seconds(now, data), rise, span, data)
                 if current != previous:
                     phase, kelvin, gain = current
                     if not previous or previous[0] != phase:

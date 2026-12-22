@@ -1,4 +1,5 @@
-dofile((os.getenv("NIXOS_CONFIG_ROOT") or "/etc/nixos") .. "/home/hosts/legion/monitors.lua")
+-- require() registers the monitor file for Hyprland's automatic config reload.
+require((os.getenv("NIXOS_CONFIG_ROOT") or "/etc/nixos") .. "/home/hosts/legion/monitors.lua")
 hl.config({
     cursor = { inactive_timeout = 2 },
     misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
