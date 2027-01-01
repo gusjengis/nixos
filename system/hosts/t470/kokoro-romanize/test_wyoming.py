@@ -2,6 +2,7 @@
 
 import asyncio
 import hashlib
+import os
 import unittest
 
 from wyoming.audio import AudioChunk, AudioStop
@@ -11,7 +12,7 @@ from wyoming.tts import Synthesize, SynthesizeChunk, SynthesizeStart, Synthesize
 
 
 async def synthesize(text, chunks=None):
-    async with AsyncTcpClient("127.0.0.1", 10210) as client:
+    async with AsyncTcpClient(os.environ.get("TTS_HOST", "127.0.0.1"), 10210) as client:
         if chunks is None:
             await client.write_event(Synthesize(text=text).event())
         else:

@@ -4,6 +4,7 @@ import asyncio
 import importlib.util
 
 from romanize import romanize
+from chunking import bounded_phonemes
 
 
 def load_server(path="/app/src/main.py"):
@@ -12,6 +13,20 @@ def load_server(path="/app/src/main.py"):
     spec.loader.exec_module(server)
     clean_text = server.clean_text
     server.clean_text = lambda text: romanize(clean_text(text))
+
+    class LosslessKokoro(server.Kokoro):
+        def _split_phonemes(self, phonemes):
+            # Upstream may emit an empty batch followed by an oversized clause.
+            # _create_audio silently truncates that clause at the model limit.
+            return [
+                part
+                for batch in super()._split_phonemes(phonemes)
+                for part in bounded_phonemes(
+                    batch, server.kokoro_onnx.config.MAX_PHONEME_LENGTH
+                )
+            ]
+
+    server.Kokoro = LosslessKokoro
     return server
 
 
