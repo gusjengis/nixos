@@ -15,6 +15,7 @@ in
     ./immich.nix
     ./nextcloud.nix
     ./parakeet_asr.nix
+    ./voice_support.nix
     ./ultrabridge.nix
   ];
 
@@ -32,6 +33,7 @@ in
   ultrabridge.funnel.enable = true;
 
   parakeetAsr.enable = true;
+  voiceSupport.enable = true;
 
   # legacy nvidia driver for GTX 1080
   services.xserver.videoDrivers = [ "nvidia" ];
