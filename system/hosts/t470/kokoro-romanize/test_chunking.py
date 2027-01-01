@@ -1,4 +1,5 @@
 import pathlib
+import asyncio
 import unittest
 
 from chunking import bounded_phonemes
@@ -45,6 +46,35 @@ class ChunkingTests(unittest.TestCase):
             chunks = model._split_phonemes(text)
             self.assertTrue(all(0 < len(c) <= 510 for c in chunks))
             self.assertEqual("".join("".join(chunks).split()), "".join(text.split()))
+
+    @unittest.skipUnless(pathlib.Path("/app/src/main.py").exists(), "requires Kokoro image")
+    def test_actual_stream_processes_every_long_clause_batch(self):
+        import numpy as np
+        from server import load_server
+
+        model = object.__new__(load_server().Kokoro)
+        processed = []
+
+        def create_audio(phonemes, voice, speed):
+            self.assertTrue(0 < len(phonemes) <= 510)
+            processed.append(phonemes)
+            return np.ones(10, dtype=np.float32), 24000
+
+        model._create_audio = create_audio
+        text = "hello world " * 200
+
+        async def consume():
+            return [
+                audio
+                async for audio, _ in model.create_stream(
+                    text, np.zeros((511, 1)), is_phonemes=True, trim=False
+                )
+            ]
+
+        chunks = asyncio.run(consume())
+        self.assertEqual(len(chunks), len(processed))
+        self.assertGreater(len(chunks), 1)
+        self.assertEqual("".join("".join(processed).split()), "".join(text.split()))
 
 
 if __name__ == "__main__":

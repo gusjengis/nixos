@@ -17,6 +17,7 @@ in
     ./parakeet_asr.nix
     ./voice_support.nix
     ./kokoro_tts.nix
+    ./glados_tts.nix
     ./ultrabridge.nix
   ];
 
@@ -36,6 +37,7 @@ in
   parakeetAsr.enable = true;
   voiceSupport.enable = true;
   kokoroTts.enable = true;
+  gladosTts.enable = true;
 
   # legacy nvidia driver for GTX 1080
   services.xserver.videoDrivers = [ "nvidia" ];
